@@ -439,6 +439,25 @@ class SupabaseRepository implements AppRepository {
   }
 
   @override
+  Future<ClassSession> extendSession({
+    required String sessionId,
+    required int extraMinutes,
+  }) async {
+    try {
+      final result = await _client.rpc(
+        'extend_session',
+        params: {
+          'p_session_id': sessionId,
+          'p_extra_minutes': extraMinutes,
+        },
+      );
+      return ClassSession.fromJson(_map(result));
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
   Future<void> submitAttendanceAppeal({
     required String sessionId,
     required String reason,

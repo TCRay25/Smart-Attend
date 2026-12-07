@@ -1160,6 +1160,84 @@ class DemoRepository implements AppRepository {
     return now;
   }
 
+  /// Simulates pg_cron auto_close_expired_sessions() inside DemoRepository.
+  Future<int> autoCloseExpiredSessions() async {
+    var closed = 0;
+    final now = DateTime.now();
+    for (final s in _sessions.toList()) {
+      if (s.isOpen && s.endsAt != null && s.endsAt!.isBefore(now)) {
+        await _closeSessionInternal(s);
+        _auditLog(
+          'session_auto_closed',
+          'Auto-closed expired session ${s.id} for ${s.courseCode}.',
+        );
+        closed++;
+      }
+    }
+    return closed;
+  }
+
+  @override
+  Future<ClassSession> extendSession({
+    required String sessionId,
+    required int extraMinutes,
+  }) async {
+    final user = _requireUser();
+    if (!user.isTeacher && !user.isAdmin) {
+      throw const AppException(
+        'Only the session owner or an admin can extend a session.',
+      );
+    }
+    if (extraMinutes < 1 || extraMinutes > 60) {
+      throw const AppException('Extra minutes must be between 1 and 60.');
+    }
+    final idx = _sessions.indexWhere((s) => s.id == sessionId);
+    if (idx < 0) throw const AppException('Session not found.');
+    final s = _sessions[idx];
+    if (user.isTeacher && s.teacherId != user.id) {
+      throw const AppException('You do not own this session.');
+    }
+    if (!s.isOpen) {
+      throw const AppException('Cannot extend a closed session.');
+    }
+    final now = DateTime.now();
+    final baseEnd = (s.endsAt != null && s.endsAt!.isAfter(now))
+        ? s.endsAt!
+        : now;
+    final newEndsAt = baseEnd.add(Duration(minutes: extraMinutes));
+    final updated = ClassSession(
+      id: s.id,
+      courseId: s.courseId,
+      teacherId: s.teacherId,
+      shortId: s.shortId,
+      startsAt: s.startsAt,
+      endsAt: newEndsAt,
+      closedAt: s.closedAt,
+      finalizedAt: s.finalizedAt,
+      status: s.status,
+      roomId: s.roomId,
+      roomCode: s.roomCode,
+      courseCode: s.courseCode,
+      courseTitle: s.courseTitle,
+      presentCount: s.presentCount,
+      absentCount: s.absentCount,
+      enrolledCount: s.enrolledCount,
+      anchorLat: s.anchorLat,
+      anchorLon: s.anchorLon,
+      anchorAccuracyM: s.anchorAccuracyM,
+      zoneSize: s.zoneSize,
+      zoneRadiusM: s.zoneRadiusM,
+      anchorUpdatedAt: s.anchorUpdatedAt,
+      bleBeaconId: s.bleBeaconId,
+    );
+    _sessions[idx] = updated;
+    _auditLog(
+      'session_extended',
+      'Extended session $sessionId by +$extraMinutes min.',
+    );
+    return updated;
+  }
+
   @override
   Future<void> submitAttendanceAppeal({
     required String sessionId,

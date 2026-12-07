@@ -37,6 +37,9 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   String? _error;
   Timer? _pollTimer;
   Timer? _anchorRefreshTimer;
+  Timer? _countdownTimer;
+  Duration? _remaining;
+  bool _endedNotified = false;
   int _windowMinutes = 50;
   DateTime? _customEndTime;
   ZoneSize _zoneSize = ZoneSize.medium;
@@ -69,6 +72,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   void dispose() {
     _pollTimer?.cancel();
     _anchorRefreshTimer?.cancel();
+    _countdownTimer?.cancel();
     _positioning?.stopBleBeacon();
     super.dispose();
   }
@@ -88,8 +92,11 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
       }
       if (_session != null) {
         await _loadRoster();
-        if (_session!.isOpen && _session!.isZoneSession) {
-          _startAnchorRefreshTimer();
+        if (_session!.isOpen) {
+          _startCountdownTimer();
+          if (_session!.isZoneSession) {
+            _startAnchorRefreshTimer();
+          }
         }
       } else if (_selectedRoom != null) {
         await _loadRoster();
@@ -110,6 +117,74 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
         _loading = false;
       });
     }
+  }
+
+  void _startCountdownTimer() {
+    _countdownTimer?.cancel();
+    final session = _session;
+    if (session == null || !session.isOpen || session.endsAt == null) {
+      setState(() => _remaining = null);
+      return;
+    }
+    void tick() {
+      if (!mounted) return;
+      final endsAt = _session?.endsAt;
+      if (endsAt == null || _session?.isOpen != true) {
+        _countdownTimer?.cancel();
+        return;
+      }
+      final diff = endsAt.difference(DateTime.now());
+      if (diff <= Duration.zero) {
+        _countdownTimer?.cancel();
+        setState(() => _remaining = Duration.zero);
+        if (!_endedNotified) {
+          _endedNotified = true;
+          _loadRoster(silent: true);
+        }
+      } else {
+        setState(() => _remaining = diff);
+      }
+    }
+
+    tick();
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) => tick());
+  }
+
+  Future<void> _extendSession(int minutes) async {
+    final session = _session;
+    if (session == null || !session.isOpen || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final updated = await context.read<AppState>().repository.extendSession(
+        sessionId: session.id,
+        extraMinutes: minutes,
+      );
+      if (!mounted) return;
+      setState(() {
+        _session = updated;
+        _endedNotified = false;
+        _busy = false;
+      });
+      _startCountdownTimer();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${L10n.t('session_extended')} (+$minutes min)',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      await showError(context, e);
+    }
+  }
+
+  String _formatCountdown(Duration d) {
+    final totalSecs = d.inSeconds.clamp(0, 86400);
+    final mins = (totalSecs ~/ 60).toString().padLeft(2, '0');
+    final secs = (totalSecs % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
   }
 
   void _startAnchorRefreshTimer() {
@@ -288,6 +363,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
       await _loadRoster();
       _ensurePolling();
       _startAnchorRefreshTimer();
+      _startCountdownTimer();
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -843,16 +919,54 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                     ),
                   ] else ...[
                     if (isOpen && session.endsAt != null) ...[
-                      InfoBanner(
-                        message: DateTime.now().isBefore(session.endsAt!)
-                            ? 'Detection window active until ${Fmt.time(session.endsAt!)} · Late arrivals inside ${_roomDisplayTitle()} are updated to Present automatically.'
-                            : 'Detection window ended at ${Fmt.time(session.endsAt!)} · Review the detected list and tap Finalize Attendance.',
-                        icon: DateTime.now().isBefore(session.endsAt!)
-                            ? Icons.sensors_rounded
-                            : Icons.timer_off_outlined,
-                        color: DateTime.now().isBefore(session.endsAt!)
-                            ? AppColors.accent
-                            : AppColors.unknown,
+                      SectionCard(
+                        padding: AppSpacing.cardCompact,
+                        child: Row(
+                          children: [
+                            Icon(
+                              (_remaining ?? Duration.zero) > Duration.zero
+                                  ? Icons.timer_outlined
+                                  : Icons.timer_off_outlined,
+                              color: (_remaining ?? Duration.zero) > Duration.zero
+                                  ? context.colors.primary
+                                  : context.tokens.absent,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    (_remaining ?? Duration.zero) > Duration.zero
+                                        ? '${L10n.t('time_remaining', lang)}: ${_formatCountdown(_remaining!)}'
+                                        : L10n.t('session_ended', lang),
+                                    style: context.textTheme.titleSmall?.copyWith(
+                                      color: (_remaining ?? Duration.zero) >
+                                              Duration.zero
+                                          ? context.tokens.ink
+                                          : context.tokens.absent,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Ends ${Fmt.time(session.endsAt!)}',
+                                    style: context.textTheme.labelSmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _busy ? null : () => _extendSession(5),
+                              child: Text(L10n.t('extend_5_min', lang)),
+                            ),
+                            TextButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _extendSession(10),
+                              child: Text(L10n.t('extend_10_min', lang)),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
                     ],

@@ -70,6 +70,10 @@ abstract class AppRepository {
     required String sessionId,
     required Map<String, dynamic> anchor,
   });
+  Future<ClassSession> extendSession({
+    required String sessionId,
+    required int extraMinutes,
+  });
   Future<void> submitAttendanceAppeal({
     required String sessionId,
     required String reason,

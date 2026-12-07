@@ -373,5 +373,59 @@ class L10n {
       AppLanguage.en: 'Attendance History',
       AppLanguage.bn: 'উপস্থিতির ইতিহাস',
     },
+    'time_remaining': {
+      AppLanguage.en: 'Time remaining',
+      AppLanguage.bn: 'অবশিষ্ট সময়',
+    },
+    'session_ended': {
+      AppLanguage.en: 'Session ended',
+      AppLanguage.bn: 'সেশন শেষ হয়েছে',
+    },
+    'extend_5_min': {
+      AppLanguage.en: '+5 min',
+      AppLanguage.bn: '+৫ মিনিট',
+    },
+    'extend_10_min': {
+      AppLanguage.en: '+10 min',
+      AppLanguage.bn: '+১০ মিনিট',
+    },
+    'session_extended': {
+      AppLanguage.en: 'Session extended',
+      AppLanguage.bn: 'সেশনের সময় বাড়ানো হয়েছে',
+    },
+    'zone_devices': {
+      AppLanguage.en: 'Fixed Zone Devices',
+      AppLanguage.bn: 'জোন ডিভাইসসমূহ',
+    },
+    'zone_layout': {
+      AppLanguage.en: 'Zone Layout',
+      AppLanguage.bn: 'জোন লেআউট',
+    },
+    'add_device': {
+      AppLanguage.en: 'Add Device',
+      AppLanguage.bn: 'ডিভাইস যোগ করুন',
+    },
+    'online': {
+      AppLanguage.en: 'Online',
+      AppLanguage.bn: 'অনলাইন',
+    },
+    'offline': {
+      AppLanguage.en: 'Offline',
+      AppLanguage.bn: 'অফলাইন',
+    },
+    'live_zone_map': {
+      AppLanguage.en: 'Live Zone Map',
+      AppLanguage.bn: 'লাইভ জোন ম্যাপ',
+    },
+    'trilateration_fallback_notice': {
+      AppLanguage.en:
+          'Fewer than 3 fixed zone devices are online. Falling back to inside/outside zone detection.',
+      AppLanguage.bn:
+          '৩টির কম ফিক্সড জোন ডিভাইস অনলাইনে আছে। ভেতরে/বাইরে শনাক্তকরণ মোড চালু রয়েছে।',
+    },
+    'campus_cidrs': {
+      AppLanguage.en: 'Allowed Campus IP / CIDR List',
+      AppLanguage.bn: 'অনুমোদিত ক্যাম্পাস আইপি / সিআইডিআর',
+    },
   };
 }
