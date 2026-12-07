@@ -367,6 +367,22 @@ class L10n {
       AppLanguage.en: 'Attendance History',
       AppLanguage.bn: 'উপস্থিতির ইতিহাস',
     },
+    'history': {
+      AppLanguage.en: 'History',
+      AppLanguage.bn: 'ইতিহাস',
+    },
+    'previous_month': {
+      AppLanguage.en: 'Previous month',
+      AppLanguage.bn: 'আগের মাস',
+    },
+    'next_month': {
+      AppLanguage.en: 'Next month',
+      AppLanguage.bn: 'পরের মাস',
+    },
+    'present_absent_month': {
+      AppLanguage.en: 'this month',
+      AppLanguage.bn: 'এই মাসে',
+    },
     'time_remaining': {
       AppLanguage.en: 'Time remaining',
       AppLanguage.bn: 'অবশিষ্ট সময়',

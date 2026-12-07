@@ -60,7 +60,7 @@ class AppColors {
   static const unknown = Color(0xFFD47B0A);
   static const unknownSoft = Color(0xFFFFF6E6);
   static const calendarPresent = Color(0xFF1E6BFF);
-  static const calendarAbsent = Color(0xFFD9383A);
+  static const calendarAbsent = Color(0xFFDC2626);
 
   // Dark mode base tones
   static const darkSurface = Color(0xFF0A1410);
