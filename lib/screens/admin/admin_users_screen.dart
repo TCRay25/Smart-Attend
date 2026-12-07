@@ -142,7 +142,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                                           ? AppColors.unknown
                                           : AppColors.absent)
                                       .withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(999),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
                                   u.status.value.toUpperCase(),

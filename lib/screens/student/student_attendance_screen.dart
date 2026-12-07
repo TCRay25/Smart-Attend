@@ -73,7 +73,7 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
                         children: [
                           Text(
                             Fmt.percent(summary.percentage),
-                            style: Theme.of(context).textTheme.displaySmall
+                            style: Theme.of(context).textTheme.headlineMedium
                                 ?.copyWith(
                                   fontWeight: FontWeight.w800,
                                   color: summary.atRisk
@@ -83,10 +83,10 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
                           ),
                           const SizedBox(width: 8),
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.only(bottom: 4),
                             child: Text(
                               '/ ${summary.threshold}%',
-                              style: const TextStyle(color: Colors.black54),
+                              style: const TextStyle(color: AppColors.muted),
                             ),
                           ),
                         ],
@@ -97,7 +97,7 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
                         child: LinearProgressIndicator(
                           value: (summary.percentage / 100).clamp(0, 1),
                           minHeight: 9,
-                          backgroundColor: Colors.black.withValues(alpha: 0.06),
+                          backgroundColor: AppColors.border,
                           color: summary.atRisk
                               ? AppColors.absent
                               : AppColors.present,
@@ -199,7 +199,7 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
                                   Text(
                                     Fmt.time(session.startsAt),
                                     style: const TextStyle(
-                                      color: Colors.black54,
+                                      color: AppColors.muted,
                                       fontSize: 12,
                                     ),
                                   ),
@@ -247,7 +247,7 @@ class _Count extends StatelessWidget {
         ),
         Text(
           label,
-          style: const TextStyle(color: Colors.black54, fontSize: 12),
+          style: const TextStyle(color: AppColors.muted, fontSize: 12),
         ),
       ],
     );

@@ -113,6 +113,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<String> requestPasswordReset(String identifier) =>
+      repository.requestPasswordReset(identifier);
+
   Future<void> logout() async {
     indoorPositioning.stopDetection();
     await repository.logout();

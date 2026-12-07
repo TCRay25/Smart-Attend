@@ -67,6 +67,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
           const LanguageToggleChip(),
           if (_tabIndex != 1)
             ProfileIconButton(onTap: () => setState(() => _tabIndex = 1)),
+          const SizedBox(width: 6),
         ],
       ),
       body: _tabIndex == 1
@@ -276,18 +277,18 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                 },
               ),
             ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: SmartBottomNavBar(
         selectedIndex: _tabIndex,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.menu_book_outlined),
-            selectedIcon: const Icon(Icons.menu_book_rounded),
+        onSelected: (idx) => setState(() => _tabIndex = idx),
+        items: [
+          SmartNavItem(
+            icon: Icons.menu_book_outlined,
+            selectedIcon: Icons.menu_book_rounded,
             label: L10n.t('my_courses', language),
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.person_outline_rounded),
-            selectedIcon: const Icon(Icons.person_rounded),
+          SmartNavItem(
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_rounded,
             label: L10n.t('profile', language),
           ),
         ],
@@ -384,7 +385,7 @@ class _CourseCard extends StatelessWidget {
                 child: LinearProgressIndicator(
                   value: (percentage / 100).clamp(0, 1),
                   minHeight: 7,
-                  backgroundColor: Colors.black.withValues(alpha: 0.06),
+                  backgroundColor: AppColors.border,
                   color: atRisk ? AppColors.absent : AppColors.present,
                 ),
               ),

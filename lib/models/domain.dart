@@ -1032,12 +1032,15 @@ class RosterEntry {
     required this.name,
     this.status,
     this.markedAt,
+    this.detectedAt,
     this.method = '',
     this.presenceState = DevicePresenceState.offline,
     this.positioningMethod = '',
     this.confidenceScore = 0,
     this.teacherDecision = 'pending',
     this.isDeviceBound = false,
+    this.detectedRoomId = '',
+    this.detectedRoomLabel = '',
   });
 
   final String studentId;
@@ -1045,12 +1048,25 @@ class RosterEntry {
   final String name;
   final AttendanceStatus? status;
   final DateTime? markedAt;
+  final DateTime? detectedAt;
   final String method;
   final DevicePresenceState presenceState;
   final String positioningMethod;
   final double confidenceScore;
   final String teacherDecision;
   final bool isDeviceBound;
+  final String detectedRoomId;
+  final String detectedRoomLabel;
+
+  bool get isInsideSelectedRoom =>
+      presenceState == DevicePresenceState.detected;
+  bool get isInOtherRoom => !isInsideSelectedRoom && detectedRoomId.isNotEmpty;
+  bool get isOutsidePerimeter =>
+      !isInsideSelectedRoom &&
+      !isInOtherRoom &&
+      presenceState == DevicePresenceState.undetected;
+  bool get isUnknownOrOffline =>
+      !isInsideSelectedRoom && !isInOtherRoom && !isOutsidePerimeter;
 
   factory RosterEntry.fromJson(Map<String, dynamic> json) => RosterEntry(
     studentId: _str(json['student_id']),
@@ -1058,12 +1074,15 @@ class RosterEntry {
     name: _str(json['full_name']),
     status: AttendanceStatus.parse(_str(json['status'])),
     markedAt: _date(json['marked_at']),
+    detectedAt: _date(json['detected_at']),
     method: _str(json['method']),
     presenceState: DevicePresenceState.parse(_str(json['presence_state'])),
     positioningMethod: _str(json['positioning_method']),
     confidenceScore: _double(json['confidence_score']),
     teacherDecision: _str(json['teacher_decision'], 'pending'),
     isDeviceBound: _bool(json['is_device_bound']),
+    detectedRoomId: _str(json['detected_room_id']),
+    detectedRoomLabel: _str(json['detected_room_label']),
   );
 }
 

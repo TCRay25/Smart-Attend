@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/formatters.dart';
 import '../../core/localization.dart';
+import '../../core/theme.dart';
 import '../../models/domain.dart';
 import '../../services/app_state.dart';
 import 'widgets.dart';
@@ -65,9 +66,12 @@ class _OfflineQueueScreenState extends State<OfflineQueueScreen> {
           }
           final proofs = snapshot.data ?? const [];
           if (proofs.isEmpty) {
-            return const EmptyState(
-              icon: Icons.cloud_done_outlined,
-              message: 'No offline proofs waiting.',
+            return const Padding(
+              padding: EdgeInsets.all(18),
+              child: EmptyState(
+                icon: Icons.cloud_done_outlined,
+                message: 'No offline proofs waiting.',
+              ),
             );
           }
           return ListView.separated(
@@ -93,7 +97,7 @@ class _OfflineQueueScreenState extends State<OfflineQueueScreen> {
                           Text(
                             '${Fmt.dateTime(proof.createdAt)} · ${proof.presenceState.value} (${proof.positioningMethod})',
                             style: const TextStyle(
-                              color: Colors.black54,
+                              color: AppColors.muted,
                               fontSize: 12,
                             ),
                           ),
@@ -104,7 +108,7 @@ class _OfflineQueueScreenState extends State<OfflineQueueScreen> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                color: Colors.red,
+                                color: AppColors.absent,
                                 fontSize: 12,
                               ),
                             ),

@@ -19,7 +19,7 @@ val mapsApiKey: String = localProps.getProperty("MAPS_API_KEY")
 
 android {
     namespace = "com.example.gstu_attendence"
-    compileSdk = 37
+    compileSdkVersion = "android-37.0"
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -30,7 +30,7 @@ android {
     defaultConfig {
         applicationId = "com.example.gstu_attendence"
         minSdk = flutter.minSdkVersion
-        targetSdk = 37
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey

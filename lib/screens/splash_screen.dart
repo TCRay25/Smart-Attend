@@ -17,7 +17,6 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  late final Animation<double> _scale;
   late final Animation<double> _fade;
   String? _error;
 
@@ -26,20 +25,16 @@ class _SplashScreenState extends State<SplashScreen>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 500),
     )..forward();
-    _scale = Tween<double>(
-      begin: 0.82,
-      end: 1,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutBack));
-    _fade = CurvedAnimation(parent: _controller, curve: Curves.easeIn);
+    _fade = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
     _boot();
   }
 
   Future<void> _boot() async {
     setState(() => _error = null);
     try {
-      await Future<void>.delayed(const Duration(milliseconds: 700));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
       if (!mounted) return;
       final app = context.read<AppState>();
       await app.initialize();
@@ -49,7 +44,7 @@ class _SplashScreenState extends State<SplashScreen>
           pageBuilder: (_, _, _) => const HomeRouter(),
           transitionsBuilder: (_, animation, _, child) =>
               FadeTransition(opacity: animation, child: child),
-          transitionDuration: const Duration(milliseconds: 350),
+          transitionDuration: const Duration(milliseconds: 280),
         ),
       );
     } catch (error) {
@@ -68,96 +63,69 @@ class _SplashScreenState extends State<SplashScreen>
   Widget build(BuildContext context) {
     final language = context.watch<AppState>().language;
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              AppColors.adminNavyDark,
-              AppColors.primaryDark,
-              AppColors.primary,
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
+      backgroundColor: AppColors.surface,
+      body: SafeArea(
+        child: Center(
+          child: FadeTransition(
+            opacity: _fade,
             child: Padding(
               padding: const EdgeInsets.all(28),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  FadeTransition(
-                    opacity: _fade,
-                    child: ScaleTransition(
-                      scale: _scale,
-                      child: Container(
-                        width: 112,
-                        height: 112,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(30),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.28),
-                              blurRadius: 32,
-                              offset: const Offset(0, 14),
-                            ),
-                          ],
-                        ),
-                        child: const Padding(
-                          padding: EdgeInsets.all(18),
-                          child: Hero(
-                            tag: 'app-logo',
-                            child: AppLogo(size: 76),
-                          ),
-                        ),
-                      ),
+                  Container(
+                    width: 84,
+                    height: 84,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: const Hero(
+                      tag: 'app-logo',
+                      child: AppLogo(size: 52),
                     ),
                   ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 20),
                   Text(
                     L10n.t('app_title', language),
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.6,
-                      color: Colors.white,
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                      color: AppColors.ink,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Text(
                     L10n.t('tagline', language),
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.78),
+                    style: const TextStyle(
+                      color: AppColors.muted,
                       fontSize: 13,
                     ),
                   ),
-                  const SizedBox(height: 36),
+                  const SizedBox(height: 32),
                   if (_error == null)
                     const SizedBox(
-                      width: 28,
-                      height: 28,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        color: Colors.white,
-                      ),
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2.4),
                     )
                   else ...[
                     Text(
                       _error!,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white),
+                      style: const TextStyle(color: AppColors.absent),
                     ),
                     const SizedBox(height: 16),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: AppColors.primaryDark,
+                    SizedBox(
+                      width: 140,
+                      child: FilledButton(
+                        onPressed: _boot,
+                        child: const Text('Retry'),
                       ),
-                      onPressed: _boot,
-                      child: const Text('Retry'),
                     ),
                   ],
                 ],

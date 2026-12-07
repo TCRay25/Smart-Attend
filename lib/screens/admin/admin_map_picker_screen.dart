@@ -155,8 +155,21 @@ class _AdminMapPickerScreenState extends State<AdminMapPickerScreen> {
   }
 
   void _confirm() {
-    final parsedLat = double.tryParse(_latCtrl.text.trim()) ?? _lat;
-    final parsedLon = double.tryParse(_lonCtrl.text.trim()) ?? _lon;
+    final parsedLat = double.tryParse(_latCtrl.text.trim());
+    final parsedLon = double.tryParse(_lonCtrl.text.trim());
+    if (parsedLat == null ||
+        parsedLon == null ||
+        parsedLat < -90 ||
+        parsedLat > 90 ||
+        parsedLon < -180 ||
+        parsedLon > 180) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter valid latitude (-90..90) and longitude (-180..180).'),
+        ),
+      );
+      return;
+    }
     Navigator.pop(
       context,
       PickedBuildingLocation(
@@ -311,8 +324,21 @@ class _AdminMapPickerScreenState extends State<AdminMapPickerScreen> {
                                   markerId: const MarkerId('building_pin'),
                                   position: LatLng(_lat, _lon),
                                   draggable: true,
-                                  onDragEnd: (pos) =>
-                                      _setCoords(pos.latitude, pos.longitude),
+                                  onDragEnd: (pos) async {
+                                    _setCoords(pos.latitude, pos.longitude);
+                                    try {
+                                      final addr = await context
+                                          .read<AppState>()
+                                          .repository
+                                          .reverseGeocode(
+                                            pos.latitude,
+                                            pos.longitude,
+                                          );
+                                      if (mounted && addr.isNotEmpty) {
+                                        setState(() => _address = addr);
+                                      }
+                                    } catch (_) {}
+                                  },
                                 ),
                               },
                               circles: {
@@ -361,7 +387,9 @@ class _AdminMapPickerScreenState extends State<AdminMapPickerScreen> {
                                             ),
                                             onChanged: (v) {
                                               final parsed = double.tryParse(v);
-                                              if (parsed != null) _lat = parsed;
+                                              if (parsed != null) {
+                                                setState(() => _lat = parsed);
+                                              }
                                             },
                                           ),
                                         ),
@@ -375,7 +403,9 @@ class _AdminMapPickerScreenState extends State<AdminMapPickerScreen> {
                                             ),
                                             onChanged: (v) {
                                               final parsed = double.tryParse(v);
-                                              if (parsed != null) _lon = parsed;
+                                              if (parsed != null) {
+                                                setState(() => _lon = parsed);
+                                              }
                                             },
                                           ),
                                         ),

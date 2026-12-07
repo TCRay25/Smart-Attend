@@ -119,7 +119,7 @@ class _DeviceBindingScreenState extends State<DeviceBindingScreen> {
             InfoBanner(
               message: _error!,
               icon: Icons.error_outline_rounded,
-              color: Colors.red,
+              color: AppColors.absent,
             ),
           ],
           const SizedBox(height: 20),
@@ -147,9 +147,9 @@ class _DeviceBindingScreenState extends State<DeviceBindingScreen> {
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: Colors.black45),
+          Icon(icon, size: 19, color: AppColors.muted),
           const SizedBox(width: 10),
-          Text(label, style: const TextStyle(color: Colors.black54)),
+          Text(label, style: const TextStyle(color: AppColors.muted)),
           const Spacer(),
           Flexible(
             child: Text(

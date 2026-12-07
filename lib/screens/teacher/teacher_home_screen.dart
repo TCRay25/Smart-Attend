@@ -251,122 +251,207 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     }
 
     final defaultRoom = _defaultRoomFor(course, rooms);
+    final buildingNames = <String, String>{};
+    for (final r in rooms) {
+      if (r.buildingId.isNotEmpty) {
+        buildingNames[r.buildingId] =
+            r.buildingName.isNotEmpty ? r.buildingName : r.buildingId;
+      }
+    }
+    var selectedBuildingId =
+        defaultRoom?.buildingId ??
+        (buildingNames.isNotEmpty ? buildingNames.keys.first : '');
+
     return showModalBottomSheet<Room>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        var currentBuildingId = selectedBuildingId;
+        var currentFloorId = defaultRoom?.floorId ?? '';
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final floorsForBuilding = <String, String>{};
+            for (final r in rooms) {
+              if (currentBuildingId.isEmpty ||
+                  r.buildingId == currentBuildingId) {
+                if (r.floorId.isNotEmpty) {
+                  floorsForBuilding[r.floorId] =
+                      r.floorName.isNotEmpty ? r.floorName : r.floorId;
+                }
+              }
+            }
+            if (currentFloorId.isNotEmpty &&
+                !floorsForBuilding.containsKey(currentFloorId)) {
+              currentFloorId = floorsForBuilding.isNotEmpty
+                  ? floorsForBuilding.keys.first
+                  : '';
+            }
+            final filteredRooms = rooms.where((r) {
+              final matchB =
+                  currentBuildingId.isEmpty ||
+                  r.buildingId == currentBuildingId;
+              final matchF =
+                  currentFloorId.isEmpty || r.floorId == currentFloorId;
+              return matchB && matchF;
+            }).toList();
+
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
-                    Icons.meeting_room_outlined,
-                    color: AppColors.primary,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Select Classroom (${course.code})',
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.meeting_room_outlined,
+                        color: AppColors.primary,
                       ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Select Building, Floor & Room (${course.code})',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Step 2 of 2 · Only registered student devices detected inside the selected room boundary will be counted.',
+                    style: TextStyle(color: AppColors.muted, fontSize: 13),
+                  ),
+                  if (buildingNames.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: buildingNames.entries.map((entry) {
+                          final sel = currentBuildingId == entry.key;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(entry.value),
+                              selected: sel,
+                              onSelected: (_) => setSheetState(() {
+                                currentBuildingId = entry.key;
+                                currentFloorId = '';
+                              }),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                  if (floorsForBuilding.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: floorsForBuilding.entries.map((entry) {
+                          final sel = currentFloorId == entry.key;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(entry.value),
+                              selected: sel,
+                              onSelected: (_) => setSheetState(
+                                () => currentFloorId = sel ? '' : entry.key,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 320),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: filteredRooms.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, idx) {
+                        final room = filteredRooms[idx];
+                        final isSuggested = defaultRoom?.id == room.id;
+                        return Material(
+                          color: isSuggested
+                              ? AppColors.primarySoft
+                              : AppColors.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          child: ListTile(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              side: BorderSide(
+                                color: isSuggested
+                                    ? AppColors.primary
+                                    : AppColors.border,
+                                width: isSuggested ? 1.5 : 1,
+                              ),
+                            ),
+                            leading: CircleAvatar(
+                              backgroundColor: isSuggested
+                                  ? AppColors.primary
+                                  : Colors.white,
+                              child: Icon(
+                                Icons.meeting_room_rounded,
+                                color: isSuggested
+                                    ? Colors.white
+                                    : AppColors.primary,
+                                size: 20,
+                              ),
+                            ),
+                            title: Row(
+                              children: [
+                                Text(
+                                  room.displayLabel,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                if (isSuggested) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primary,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: const Text(
+                                      'Assigned',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            subtitle: Text(
+                              '${room.name} · ${room.buildingName} ${room.floorName}\n${room.widthM.toStringAsFixed(1)}m × ${room.lengthM.toStringAsFixed(1)}m · Height ${room.heightM.toStringAsFixed(1)}m',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            isThreeLine: true,
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () => Navigator.of(context).pop(room),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              const Text(
-                'Step 2 of 2 · Only registered student devices detected inside the selected room boundary will be counted.',
-                style: TextStyle(color: AppColors.muted, fontSize: 13),
-              ),
-              const SizedBox(height: 14),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 380),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: rooms.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, idx) {
-                    final room = rooms[idx];
-                    final isSuggested = defaultRoom?.id == room.id;
-                    return Material(
-                      color: isSuggested
-                          ? AppColors.primarySoft
-                          : AppColors.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      child: ListTile(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side: BorderSide(
-                            color: isSuggested
-                                ? AppColors.primary
-                                : AppColors.border,
-                            width: isSuggested ? 1.5 : 1,
-                          ),
-                        ),
-                        leading: CircleAvatar(
-                          backgroundColor: isSuggested
-                              ? AppColors.primary
-                              : Colors.white,
-                          child: Icon(
-                            Icons.meeting_room_rounded,
-                            color: isSuggested
-                                ? Colors.white
-                                : AppColors.primary,
-                            size: 20,
-                          ),
-                        ),
-                        title: Row(
-                          children: [
-                            Text(
-                              room.displayLabel,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            if (isSuggested) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primary,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: const Text(
-                                  'Assigned',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        subtitle: Text(
-                          '${room.name} · ${room.buildingName} ${room.floorName}\n${room.widthM.toStringAsFixed(1)}m × ${room.lengthM.toStringAsFixed(1)}m · Height ${room.heightM.toStringAsFixed(1)}m',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        isThreeLine: true,
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => Navigator.of(context).pop(room),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
@@ -408,6 +493,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           const LanguageToggleChip(),
           if (_tabIndex != 2)
             ProfileIconButton(onTap: () => setState(() => _tabIndex = 2)),
+          const SizedBox(width: 6),
         ],
       ),
       body: _tabIndex == 2
@@ -435,23 +521,23 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                 },
               ),
             ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: SmartBottomNavBar(
         selectedIndex: _tabIndex,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.space_dashboard_outlined),
-            selectedIcon: const Icon(Icons.space_dashboard_rounded),
+        onSelected: (idx) => setState(() => _tabIndex = idx),
+        items: [
+          SmartNavItem(
+            icon: Icons.space_dashboard_outlined,
+            selectedIcon: Icons.space_dashboard_rounded,
             label: L10n.t('overview', language),
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.table_chart_outlined),
-            selectedIcon: const Icon(Icons.table_chart_rounded),
+          SmartNavItem(
+            icon: Icons.table_chart_outlined,
+            selectedIcon: Icons.table_chart_rounded,
             label: L10n.t('sheets', language),
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.person_outline_rounded),
-            selectedIcon: const Icon(Icons.person_rounded),
+          SmartNavItem(
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_rounded,
             label: L10n.t('profile', language),
           ),
         ],
@@ -673,21 +759,26 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.surface,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              course.room,
-                              style: const TextStyle(
-                                color: AppColors.ink,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 11,
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.surface,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Text(
+                                course.room,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: AppColors.ink,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 11,
+                                ),
                               ),
                             ),
                           ),

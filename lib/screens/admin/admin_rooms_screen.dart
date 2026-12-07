@@ -709,7 +709,7 @@ class _AdminRoomsScreenState extends State<AdminRoomsScreen> {
                       onPressed: () =>
                           _openGoogleMapsForBuilding(_selectedBuilding!),
                       icon: const Icon(Icons.map_rounded),
-                      label: Text(L10n.t('set_campus_location', language)),
+                      label: const Text('Choose Location'),
                     ),
                     const SizedBox(height: 12),
                   ],

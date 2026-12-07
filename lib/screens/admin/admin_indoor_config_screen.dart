@@ -105,7 +105,7 @@ class _AdminIndoorConfigScreenState extends State<AdminIndoorConfigScreen> {
         _saving = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${L10n.t('save', app.language)}d')),
+        const SnackBar(content: Text('Indoor & attendance rules saved.')),
       );
     } catch (e) {
       if (!mounted) return;

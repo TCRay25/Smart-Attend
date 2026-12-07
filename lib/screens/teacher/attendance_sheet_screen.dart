@@ -308,7 +308,7 @@ class _Stat extends StatelessWidget {
         ),
         Text(
           label,
-          style: const TextStyle(color: Colors.black54, fontSize: 11),
+          style: const TextStyle(color: AppColors.muted, fontSize: 11),
         ),
       ],
     );

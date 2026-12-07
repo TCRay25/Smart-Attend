@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/formatters.dart';
 import '../../core/localization.dart';
+import '../../core/theme.dart';
 import '../../models/domain.dart';
 import '../../services/app_state.dart';
 import '../common/widgets.dart';
@@ -132,7 +133,7 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                                 Text(
                                   request.studentId,
                                   style: const TextStyle(
-                                    color: Colors.black54,
+                                    color: AppColors.muted,
                                     fontSize: 12,
                                   ),
                                 ),
@@ -148,7 +149,7 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                       const SizedBox(height: 12),
                       _Info(
                         icon: Icons.smartphone_rounded,
-                        text: '${request.model} Â· ${request.platform}',
+                        text: '${request.model} · ${request.platform}',
                       ),
                       _Info(
                         icon: Icons.fingerprint_rounded,
@@ -209,12 +210,12 @@ class _Info extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 5),
       child: Row(
         children: [
-          Icon(icon, size: 16, color: Colors.black38),
+          Icon(icon, size: 16, color: AppColors.muted),
           const SizedBox(width: 7),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(color: Colors.black54, fontSize: 12),
+              style: const TextStyle(color: AppColors.muted, fontSize: 12),
             ),
           ),
         ],

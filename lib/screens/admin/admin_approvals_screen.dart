@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/formatters.dart';
 import '../../core/localization.dart';
+import '../../core/theme.dart';
 import '../../models/domain.dart';
 import '../../services/app_state.dart';
 import '../common/widgets.dart';
@@ -130,10 +131,10 @@ class _AdminApprovalsScreenState extends State<AdminApprovalsScreen> {
                                 ),
                                 Text(
                                   user.isStudent
-                                      ? '${user.studentId} Â· ${user.departmentName} Â· ${user.semesterName}'
-                                      : '${user.teacherId} Â· ${user.departmentName}',
+                                      ? '${user.studentId} · ${user.departmentName} · ${user.semesterName}'
+                                      : '${user.teacherId} · ${user.departmentName}',
                                   style: const TextStyle(
-                                    color: Colors.black54,
+                                    color: AppColors.muted,
                                     fontSize: 12,
                                   ),
                                 ),
@@ -149,14 +150,14 @@ class _AdminApprovalsScreenState extends State<AdminApprovalsScreen> {
                           const Icon(
                             Icons.mail_outline_rounded,
                             size: 16,
-                            color: Colors.black38,
+                            color: AppColors.muted,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               user.email,
                               style: const TextStyle(
-                                color: Colors.black54,
+                                color: AppColors.muted,
                                 fontSize: 12,
                               ),
                             ),
@@ -164,7 +165,7 @@ class _AdminApprovalsScreenState extends State<AdminApprovalsScreen> {
                           Text(
                             Fmt.date(DateTime.now()),
                             style: const TextStyle(
-                              color: Colors.black26,
+                              color: AppColors.muted,
                               fontSize: 11,
                             ),
                           ),

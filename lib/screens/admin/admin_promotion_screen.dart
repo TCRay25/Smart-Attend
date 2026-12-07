@@ -233,7 +233,7 @@ class _AdminPromotionScreenState extends State<AdminPromotionScreen> {
                 InfoBanner(
                   message: _error!,
                   icon: Icons.error_outline_rounded,
-                  color: Colors.red,
+                  color: AppColors.absent,
                 ),
               ],
               if (_promoted != null) ...[
@@ -274,7 +274,7 @@ class _AdminPromotionScreenState extends State<AdminPromotionScreen> {
                             if (_preview!.items.length > 25)
                               Text(
                                 '…and ${_preview!.items.length - 25} more',
-                                style: const TextStyle(color: Colors.black54),
+                                style: const TextStyle(color: AppColors.muted),
                               ),
                             const SizedBox(height: 10),
                             FilledButton.icon(

@@ -200,7 +200,7 @@ class _AdminImportScreenState extends State<AdminImportScreen> {
                           if (_parseErrors.isNotEmpty)
                             Text(
                               '${_parseErrors.length} issue(s)',
-                              style: const TextStyle(color: Colors.red),
+                              style: const TextStyle(color: AppColors.absent),
                             ),
                         ],
                       ),
@@ -228,7 +228,7 @@ class _AdminImportScreenState extends State<AdminImportScreen> {
                       if (_rows.length > 8)
                         Text(
                           '…and ${_rows.length - 8} more',
-                          style: const TextStyle(color: Colors.black54),
+                          style: const TextStyle(color: AppColors.muted),
                         ),
                       if (_parseErrors.isNotEmpty) ...[
                         const SizedBox(height: 8),
@@ -247,7 +247,7 @@ class _AdminImportScreenState extends State<AdminImportScreen> {
                 InfoBanner(
                   message: _error!,
                   icon: Icons.error_outline_rounded,
-                  color: Colors.red,
+                  color: AppColors.absent,
                 ),
               ],
               if (_result != null) ...[

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -27,6 +29,7 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
   bool _detecting = false;
   bool _consentGranted = false;
   String? _error;
+  Timer? _windowMonitorTimer;
 
   @override
   void initState() {
@@ -192,6 +195,13 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
         _result = submitResult;
         _detecting = false;
       });
+      if (submitResult.presenceState != DevicePresenceState.detected &&
+          (open.session.endsAt == null ||
+              DateTime.now().isBefore(open.session.endsAt!))) {
+        _ensureWindowMonitor();
+      } else {
+        _windowMonitorTimer?.cancel();
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -201,8 +211,33 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
     }
   }
 
+  void _ensureWindowMonitor() {
+    _windowMonitorTimer?.cancel();
+    _windowMonitorTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) {
+        final open = _open;
+        if (!mounted ||
+            open == null ||
+            !_consentGranted ||
+            _detecting ||
+            _result?.presenceState == DevicePresenceState.detected) {
+          _windowMonitorTimer?.cancel();
+          return;
+        }
+        if (open.session.endsAt != null &&
+            DateTime.now().isAfter(open.session.endsAt!)) {
+          _windowMonitorTimer?.cancel();
+          return;
+        }
+        _detectAndSubmit();
+      },
+    );
+  }
+
   @override
   void dispose() {
+    _windowMonitorTimer?.cancel();
     context.read<AppState>().indoorPositioning.stopDetection();
     super.dispose();
   }
@@ -297,7 +332,7 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
             InfoBanner(
               message: _error!,
               icon: Icons.error_outline_rounded,
-              color: Colors.red,
+              color: AppColors.absent,
             ),
             const SizedBox(height: 14),
           ],

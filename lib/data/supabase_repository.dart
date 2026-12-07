@@ -30,7 +30,28 @@ class SupabaseRepository implements AppRepository {
 
   AppException _wrap(Object error) {
     if (error is AppException) return error;
-    if (error is AuthException) return AppException(error.message);
+    if (error is AuthException) {
+      final msg = error.message.toLowerCase();
+      if (msg.contains('invalid login credentials')) {
+        return const AppException('Invalid ID/email or password.');
+      }
+      if (msg.contains('email not confirmed')) {
+        return const AppException(
+          'Your email is not confirmed yet. Contact an administrator.',
+        );
+      }
+      if (msg.contains('expired') || msg.contains('refresh_token')) {
+        return const AppException(
+          'Your session has expired. Please sign in again.',
+        );
+      }
+      if (msg.contains('rate limit') || msg.contains('too many')) {
+        return const AppException(
+          'Too many attempts. Please wait a moment and try again.',
+        );
+      }
+      return AppException(error.message);
+    }
     if (error is PostgrestException) {
       return AppException(error.message, code: error.code ?? '');
     }
@@ -39,7 +60,13 @@ class SupabaseRepository implements AppRepository {
         error.details?.toString() ?? 'Server function failed.',
       );
     }
-    return AppException(error.toString());
+    final raw = error.toString();
+    if (raw.contains('SocketException') || raw.contains('Failed host lookup')) {
+      return const AppException(
+        'Network error. Check your internet connection and try again.',
+      );
+    }
+    return AppException(raw);
   }
 
   Future<AppUser> _profile() async {
@@ -52,12 +79,20 @@ class SupabaseRepository implements AppRepository {
 
   @override
   Future<AppUser?> restoreSession() async {
-    if (_client.auth.currentUser == null) return null;
+    final session = _client.auth.currentSession;
+    if (session == null || _client.auth.currentUser == null) return null;
     try {
+      if (session.isExpired) {
+        await _client.auth.refreshSession();
+      }
       final user = await _profile();
-      if (user.status != AccountStatus.active) return null;
+      if (user.status != AccountStatus.active) {
+        await _client.auth.signOut();
+        return null;
+      }
       return user;
     } catch (_) {
+      await _client.auth.signOut();
       return null;
     }
   }
@@ -67,13 +102,39 @@ class SupabaseRepository implements AppRepository {
     final user = await _profile();
     if (user.status != AccountStatus.active) {
       await _client.auth.signOut();
-      throw AppException(
-        user.status == AccountStatus.pending
-            ? 'Your account is awaiting admin approval.'
-            : 'This account is not active.',
-      );
+      switch (user.status) {
+        case AccountStatus.pending:
+          throw const AppException('Your account is awaiting admin approval.');
+        case AccountStatus.suspended:
+          throw const AppException(
+            'This account has been suspended. Contact an administrator.',
+          );
+        case AccountStatus.rejected:
+          throw const AppException(
+            'This registration request was rejected. Contact an administrator.',
+          );
+        case AccountStatus.active:
+          break;
+      }
     }
     return user;
+  }
+
+  @override
+  Future<String> requestPasswordReset(String identifier) async {
+    final trimmed = identifier.trim();
+    if (trimmed.isEmpty || !trimmed.contains('@')) {
+      throw const AppException(
+        'Enter your registered email address to receive a password reset link. '
+        'Students without a personal email should contact an Admin.',
+      );
+    }
+    try {
+      await _client.auth.resetPasswordForEmail(trimmed);
+      return 'If an account exists for $trimmed, a password reset link has been sent.';
+    } catch (error) {
+      throw _wrap(error);
+    }
   }
 
   @override
@@ -306,11 +367,21 @@ class SupabaseRepository implements AppRepository {
   }
 
   @override
-  Future<ClassSession> startSession(String courseId, {String? roomId}) async {
+  Future<ClassSession> startSession(
+    String courseId, {
+    String? roomId,
+    DateTime? startsAt,
+    DateTime? endsAt,
+  }) async {
     try {
       final result = await _client.rpc(
         'start_room_session',
-        params: {'p_course_id': courseId, 'p_room_id': roomId},
+        params: {
+          'p_course_id': courseId,
+          'p_room_id': roomId,
+          'p_starts_at': startsAt?.toUtc().toIso8601String(),
+          'p_ends_at': endsAt?.toUtc().toIso8601String(),
+        },
       );
       return ClassSession.fromJson(_map(result));
     } catch (error) {

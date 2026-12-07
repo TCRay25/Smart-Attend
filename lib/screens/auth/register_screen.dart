@@ -136,23 +136,27 @@ class _RegisterScreenState extends State<RegisterScreen> {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
-                child: Card(
-                  child: Padding(
+                  child: Container(
                     padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.border),
+                    ),
                     child: Form(
                       key: _formKey,
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Join ${L10n.t('app_title', language)}',
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(fontWeight: FontWeight.w800),
+                            'Create your account',
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 2),
                           const Text(
-                            'Select your university role to register',
-                            style: TextStyle(color: AppColors.muted, fontSize: 12),
+                            'Choose Student or Teacher to register for Smart Attend',
+                            style: TextStyle(color: AppColors.muted, fontSize: 12.5),
                           ),
                           const SizedBox(height: 16),
                           SegmentedButton<bool>(
@@ -348,7 +352,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                 ),
               ),
-            ),
           );
         },
       ),

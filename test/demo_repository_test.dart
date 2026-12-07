@@ -267,4 +267,122 @@ void main() {
     expect(promoted, 8);
     expect((await repository.auditLogs()).isNotEmpty, isTrue);
   });
+
+  test('auth security: invalid credentials, duplicate IDs, and password reset', () async {
+    expect(
+      () => repository.login(identifier: '2021001', password: 'wrong-password'),
+      throwsA(isA<Exception>()),
+    );
+
+    final options = await repository.registrationOptions();
+    final cse = options.departments.first;
+    final sem = options.semesters.first;
+
+    expect(
+      () => repository.registerStudent(
+        fullName: 'Duplicate Student',
+        studentId: '2021001',
+        departmentId: cse.id,
+        semesterId: sem.id,
+        sessionLabel: '2021-22',
+        email: 'dup@smartattend.edu',
+        password: 'password123',
+      ),
+      throwsA(isA<Exception>()),
+    );
+
+    expect(
+      () => repository.registerTeacher(
+        fullName: 'Duplicate Teacher',
+        teacherId: 'T-9999',
+        departmentId: cse.id,
+        email: 'teacher@smartattend.edu',
+        password: 'password123',
+      ),
+      throwsA(isA<Exception>()),
+    );
+
+    expect(
+      () => repository.requestPasswordReset('2021001'),
+      throwsA(isA<Exception>()),
+    );
+
+    final resetMsg = await repository.requestPasswordReset(
+      'teacher@smartattend.edu',
+    );
+    expect(resetMsg, contains('teacher@smartattend.edu'));
+  });
+
+  test('automatic attendance marks detected students Present without manual action and rejects uncertain/outside', () async {
+    await repository.login(
+      identifier: 'teacher@smartattend.edu',
+      password: 'teacher123',
+    );
+    final course = (await repository.myCourses()).firstWhere(
+      (item) => item.id == 'course-1',
+    );
+    final now = DateTime.now();
+    final session = await repository.startSession(
+      course.id,
+      roomId: 'room-301',
+      startsAt: now,
+      endsAt: now.add(const Duration(minutes: 30)),
+    );
+
+    // Student 1 inside room -> automatically Present
+    await repository.login(identifier: '2021001', password: 'student123');
+    final sig1 = Hmac(
+      sha256,
+      utf8.encode('demo-secret-2021001'),
+    ).convert(utf8.encode('${session.id}:room-301:auto-req-1')).toString();
+    final res1 = await repository.submitRoomPresenceProbe(
+      sessionId: session.id,
+      roomId: 'room-301',
+      presenceState: DevicePresenceState.detected,
+      positioningMethod: 'wifi_rtt',
+      confidenceScore: 0.90,
+      deviceSignature: sig1,
+      clientRequestId: 'auto-req-1',
+    );
+    expect(res1.status, AttendanceStatus.present);
+
+    // Duplicate probe for same student does not duplicate records
+    await repository.submitRoomPresenceProbe(
+      sessionId: session.id,
+      roomId: 'room-301',
+      presenceState: DevicePresenceState.detected,
+      positioningMethod: 'wifi_rtt',
+      confidenceScore: 0.92,
+      deviceSignature: sig1,
+      clientRequestId: 'auto-req-1',
+    );
+
+    // Student 2 uncertain -> NOT marked Present
+    await repository.login(identifier: '2021002', password: 'student123');
+    final sig2 = Hmac(
+      sha256,
+      utf8.encode('demo-secret-2021002'),
+    ).convert(utf8.encode('${session.id}:room-301:auto-req-2')).toString();
+    final res2 = await repository.submitRoomPresenceProbe(
+      sessionId: session.id,
+      roomId: 'room-301',
+      presenceState: DevicePresenceState.uncertain,
+      positioningMethod: 'uncalibrated',
+      confidenceScore: 0.25,
+      deviceSignature: sig2,
+      clientRequestId: 'auto-req-2',
+    );
+    expect(res2.status, AttendanceStatus.absent);
+
+    await repository.login(
+      identifier: 'teacher@smartattend.edu',
+      password: 'teacher123',
+    );
+    final roster = await repository.liveRoster(session.id);
+    expect(roster.presentCount, 1);
+    final s1 = roster.entries.firstWhere((e) => e.studentCode == '2021001');
+    final s2 = roster.entries.firstWhere((e) => e.studentCode == '2021002');
+    expect(s1.status, AttendanceStatus.present);
+    expect(s2.status, isNull);
+  });
 }

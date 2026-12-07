@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/localization.dart';
+import '../../core/theme.dart';
 import '../../models/domain.dart';
 import '../../services/app_state.dart';
 import '../common/widgets.dart';
@@ -278,7 +279,7 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                     InfoBanner(
                       message: _error!,
                       icon: Icons.error_outline_rounded,
-                      color: Colors.red,
+                      color: AppColors.absent,
                     ),
                   ],
                   const SizedBox(height: 20),

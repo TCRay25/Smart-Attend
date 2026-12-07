@@ -15,12 +15,14 @@ class _DemoDetection {
     required this.presenceState,
     required this.positioningMethod,
     required this.confidenceScore,
-  });
+    DateTime? detectedAt,
+  }) : detectedAt = detectedAt ?? DateTime.now();
 
   final String roomId;
   final DevicePresenceState presenceState;
   final String positioningMethod;
   final double confidenceScore;
+  final DateTime detectedAt;
   String teacherDecision = 'pending';
 }
 
@@ -484,9 +486,12 @@ class DemoRepository implements AppRepository {
     ]);
   }
 
+  String _hashPassword(String password) =>
+      sha256.convert(utf8.encode('smart-attend:$password')).toString();
+
   void _addUser(AppUser user, String password) {
     _users[user.id] = user;
-    _passwords[user.id] = password;
+    _passwords[user.id] = _hashPassword(password);
     if (user.studentId.isNotEmpty) {
       _validStudentIds.add(user.studentId);
     }
@@ -568,6 +573,7 @@ class DemoRepository implements AppRepository {
   ClassSession _newSession(
     String courseId, {
     required DateTime startsAt,
+    DateTime? endsAt,
     String? roomId,
     String status = 'open',
     DateTime? closedAt,
@@ -588,7 +594,7 @@ class DemoRepository implements AppRepository {
       teacherId: course.teacherId,
       shortId: shortId,
       startsAt: startsAt,
-      endsAt: startsAt.add(const Duration(hours: 3)),
+      endsAt: endsAt ?? startsAt.add(const Duration(minutes: 50)),
       closedAt: closedAt,
       finalizedAt: finalizedAt,
       status: status,
@@ -680,18 +686,32 @@ class DemoRepository implements AppRepository {
           item.teacherId == identifier.trim(),
       orElse: () => null,
     );
-    if (user == null || _passwords[user.id] != password) {
+    if (user == null || _passwords[user.id] != _hashPassword(password)) {
       throw const AppException('Invalid ID/email or password.');
     }
     if (user.status != AccountStatus.active) {
       throw AppException(
         user.status == AccountStatus.pending
             ? 'Your account is awaiting admin approval.'
+            : user.status == AccountStatus.suspended
+            ? 'This account has been suspended. Contact an administrator.'
             : 'This account is not active.',
       );
     }
     _currentUserId = user.id;
     return user;
+  }
+
+  @override
+  Future<String> requestPasswordReset(String identifier) async {
+    final trimmed = identifier.trim();
+    if (trimmed.isEmpty || !trimmed.contains('@')) {
+      throw const AppException(
+        'Enter your registered email address to receive a password reset link. '
+        'Students without a personal email should contact an Admin.',
+      );
+    }
+    return 'Demo mode: password reset link simulated for $trimmed.';
   }
 
   @override
@@ -776,6 +796,11 @@ class DemoRepository implements AppRepository {
   }) async {
     if (_users.values.any((user) => user.teacherId == teacherId.trim())) {
       throw const AppException('This teacher ID is already registered.');
+    }
+    if (_users.values.any(
+      (user) => user.email.toLowerCase() == email.trim().toLowerCase(),
+    )) {
+      throw const AppException('This email is already registered.');
     }
     final department = _departments.firstWhere(
       (item) => item.id == departmentId,
@@ -959,7 +984,12 @@ class DemoRepository implements AppRepository {
   }
 
   @override
-  Future<ClassSession> startSession(String courseId, {String? roomId}) async {
+  Future<ClassSession> startSession(
+    String courseId, {
+    String? roomId,
+    DateTime? startsAt,
+    DateTime? endsAt,
+  }) async {
     _requireTeacher();
     final user = _requireUser();
     final course = _course(courseId);
@@ -971,9 +1001,12 @@ class DemoRepository implements AppRepository {
     )) {
       await _closeSessionInternal(existing);
     }
+    final start = startsAt ?? DateTime.now();
+    final end = endsAt ?? start.add(const Duration(minutes: 50));
     final session = _newSession(
       courseId,
-      startsAt: DateTime.now(),
+      startsAt: start,
+      endsAt: end,
       roomId: roomId ?? course.roomId,
     );
     _sessions.add(session);
@@ -1062,6 +1095,7 @@ class DemoRepository implements AppRepository {
         name: student.fullName,
         status: records[studentId],
         markedAt: _markedAt[sessionId]?[studentId],
+        detectedAt: detection?.detectedAt,
         method: _methods[sessionId]?[studentId] ?? '',
         presenceState: presence,
         positioningMethod: detection?.positioningMethod ?? '',
@@ -1191,12 +1225,17 @@ class DemoRepository implements AppRepository {
       }
     }
     final now = DateTime.now();
-    _replaceSession(
-      session.withStatus('closed', closedAt: now, finalizedAt: now),
-    );
+    final closed = session.withStatus('closed', closedAt: now, finalizedAt: now);
+    _replaceSession(closed);
+    final presentTotal = (_attendance[sessionId]?.values ?? const [])
+        .where((s) => s == AttendanceStatus.present)
+        .length;
+    final absentTotal = (enrolled.length - presentTotal).clamp(0, 9999);
     _auditLog(
       'room_session_finalized',
-      'Finalized attendance for session ${session.id}.',
+      'Finalized by ${_requireUser().fullName} · Start ${session.startsAt.toIso8601String()} · '
+          'End ${session.endsAt?.toIso8601String() ?? now.toIso8601String()} · '
+          'Present $presentTotal, Absent $absentTotal.',
     );
     return _session(sessionId);
   }
@@ -1326,6 +1365,9 @@ class DemoRepository implements AppRepository {
     if (!session.isOpen) {
       throw const AppException('This attendance session is closed.');
     }
+    if (session.endsAt != null && DateTime.now().isAfter(session.endsAt!)) {
+      throw const AppException('The attendance detection window has ended.');
+    }
     if (!_isEnrolled(session.courseId, user.id)) {
       throw const AppException('You are not enrolled in this course.');
     }
@@ -1357,21 +1399,31 @@ class DemoRepository implements AppRepository {
         confidenceScore >= _indoorConfig.minConfidenceScore &&
         presenceState == DevicePresenceState.detected) {
       verified = DevicePresenceState.detected;
-      message = 'Detected inside selected classroom. Waiting for teacher confirmation.';
+      message = 'Detected inside selected classroom. Marked Present automatically.';
     } else if (presenceState == DevicePresenceState.undetected) {
       verified = DevicePresenceState.undetected;
       message = 'Outside selected classroom boundary.';
     } else {
       verified = DevicePresenceState.uncertain;
-      message = 'Room location unknown or uncertain. Marked for teacher review.';
+      message = 'Room location unknown or uncertain. Not marked Present.';
     }
 
-    _detections.putIfAbsent(sessionId, () => {})[user.id] = _DemoDetection(
+    final det = _DemoDetection(
       roomId: roomId,
       presenceState: verified,
       positioningMethod: positioningMethod,
       confidenceScore: confidenceScore,
     );
+    if (verified == DevicePresenceState.detected) {
+      det.teacherDecision = 'confirmed';
+      if (_methods[sessionId]?[user.id] != 'manual') {
+        _attendance.putIfAbsent(sessionId, () => {})[user.id] =
+            AttendanceStatus.present;
+        _markedAt.putIfAbsent(sessionId, () => {})[user.id] = DateTime.now();
+        _methods.putIfAbsent(sessionId, () => {})[user.id] = positioningMethod;
+      }
+    }
+    _detections.putIfAbsent(sessionId, () => {})[user.id] = det;
 
     return PresentResult(
       status: verified == DevicePresenceState.detected

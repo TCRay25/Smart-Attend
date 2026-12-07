@@ -30,10 +30,14 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   ClassSession? _session;
   Room? _selectedRoom;
   LiveRoster? _roster;
+  int _rttApCount = 0;
+  int _fingerprintCount = 0;
   bool _loading = true;
   bool _busy = false;
   String? _error;
   Timer? _pollTimer;
+  int _windowMinutes = 50;
+  DateTime? _customEndTime;
 
   /// Student IDs currently confirmed Present when finalizing a live room session.
   final Set<String> _confirmedPresentIds = {};
@@ -72,6 +76,14 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
         _selectedRoom ??= rooms.isNotEmpty ? rooms.first : null;
       }
       await _loadRoster();
+      if (_selectedRoom != null) {
+        try {
+          final aps = await repo.roomAccessPoints(_selectedRoom!.floorId);
+          final fps = await repo.roomFingerprints(_selectedRoom!.id);
+          _rttApCount = aps.where((a) => a.supportsRtt).length;
+          _fingerprintCount = fps.length;
+        } catch (_) {}
+      }
       _ensurePolling();
     } catch (e) {
       if (!mounted) return;
@@ -146,9 +158,15 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
     });
     try {
       final repo = context.read<AppState>().repository;
+      final now = DateTime.now();
+      final endsAt = (_customEndTime != null && _customEndTime!.isAfter(now))
+          ? _customEndTime!
+          : now.add(Duration(minutes: _windowMinutes));
       final started = await repo.startSession(
         widget.course.id,
         roomId: _selectedRoom?.id,
+        startsAt: now,
+        endsAt: endsAt,
       );
       if (!mounted) return;
       setState(() {
@@ -156,6 +174,14 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
         _busy = false;
       });
       await _loadRoster();
+      if (_selectedRoom != null) {
+        try {
+          final aps = await repo.roomAccessPoints(_selectedRoom!.floorId);
+          final fps = await repo.roomFingerprints(_selectedRoom!.id);
+          _rttApCount = aps.where((a) => a.supportsRtt).length;
+          _fingerprintCount = fps.length;
+        } catch (_) {}
+      }
       _ensurePolling();
     } catch (e) {
       if (!mounted) return;
@@ -265,6 +291,119 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
     }
   }
 
+  Future<void> _openReviewAttendance() async {
+    final roster = _roster;
+    if (roster == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) {
+          final presentCount = _confirmedPresentIds.length;
+          final absentCount =
+              (roster.entries.length - presentCount).clamp(0, 9999);
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Review Attendance',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _openRollCall();
+                      },
+                      icon: const Icon(Icons.checklist_rtl_rounded, size: 18),
+                      label: const Text('Bulk Roll Call'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Present: $presentCount · Absent: $absentCount · Only Present & Absent are recorded.',
+                  style: const TextStyle(color: AppColors.muted, fontSize: 12.5),
+                ),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 340),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: roster.entries.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, i) {
+                      final entry = roster.entries[i];
+                      final isPresent =
+                          _confirmedPresentIds.contains(entry.studentId);
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: PersonAvatar(name: entry.name, radius: 16),
+                        title: Text(
+                          entry.name,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${entry.studentCode} · ${entry.isInsideSelectedRoom ? 'Inside Room' : entry.isOutsidePerimeter ? 'Outside' : 'Unknown'}',
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                        trailing: Switch(
+                          value: isPresent,
+                          activeThumbColor: AppColors.present,
+                          onChanged: (checked) {
+                            setState(() {
+                              _touchedIds.add(entry.studentId);
+                              if (checked) {
+                                _confirmedPresentIds.add(entry.studentId);
+                              } else {
+                                _confirmedPresentIds.remove(entry.studentId);
+                              }
+                            });
+                            setSheet(() {});
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.present,
+                  ),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _finalizeAttendance();
+                  },
+                  icon: const Icon(Icons.verified_rounded, size: 18),
+                  label: const Text('Finalize Attendance'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _openRollCall() async {
     final session = _session;
     final roster = _roster;
@@ -303,6 +442,31 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
     }
   }
 
+  Future<void> _pickCustomEndTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(
+        DateTime.now().add(Duration(minutes: _windowMinutes)),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final today = DateTime.now();
+    var target = DateTime(
+      today.year,
+      today.month,
+      today.day,
+      picked.hour,
+      picked.minute,
+    );
+    if (!target.isAfter(today)) {
+      target = target.add(const Duration(days: 1));
+    }
+    setState(() {
+      _customEndTime = target;
+      _windowMinutes = target.difference(today).inMinutes.clamp(5, 240);
+    });
+  }
+
   String _roomDisplayTitle() {
     if (_selectedRoom != null) return _selectedRoom!.displayLabel;
     if (_session != null && _session!.roomCode.isNotEmpty) {
@@ -321,12 +485,15 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
     final isPreview = session == null;
     final isOpen = session?.isOpen ?? false;
 
-    final insideEntries = (roster?.entries ?? const <RosterEntry>[])
-        .where((e) => e.presenceState.isInsideRoom)
-        .toList();
-    final outsideEntries = (roster?.entries ?? const <RosterEntry>[])
-        .where((e) => e.presenceState.isOutsideOrUnknown)
-        .toList();
+    final allEntries = roster?.entries ?? const <RosterEntry>[];
+    final insideEntries =
+        allEntries.where((e) => e.isInsideSelectedRoom).toList();
+    final otherRoomEntries =
+        allEntries.where((e) => e.isInOtherRoom).toList();
+    final outsideEntries =
+        allEntries.where((e) => e.isOutsidePerimeter).toList();
+    final unknownEntries =
+        allEntries.where((e) => e.isUnknownOrOffline).toList();
 
     final roomSubtitle = _selectedRoom != null
         ? [
@@ -346,7 +513,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
         : '';
 
     final aspect = _selectedRoom != null && _selectedRoom!.lengthM > 0
-        ? (_selectedRoom!.widthM / _selectedRoom!.lengthM).clamp(0.95, 1.8)
+        ? (_selectedRoom!.widthM / _selectedRoom!.lengthM).clamp(0.75, 1.8)
         : 1.45;
 
     return Scaffold(
@@ -395,19 +562,59 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                     outsideOrUnknownCount: roster?.outsideOrUnknownCount ?? 0,
                     isLive: isOpen,
                     statusLabel: isPreview
-                        ? 'Room Selected · Ready to Start'
+                        ? 'Room Selected · Ready to Activate'
                         : (isOpen
                               ? 'Indoor Detection Active'
                               : 'Session Finalized'),
                     lastUpdatedText: lastUpdatedText,
                     aspectRatio: aspect,
                   ),
+                  if (_selectedRoom != null) ...[
+                    const SizedBox(height: 10),
+                    InfoBanner(
+                      message: (_rttApCount >= 3 || _fingerprintCount > 0)
+                          ? 'Detection: ${_selectedRoom!.positioningMode} · $_rttApCount RTT AP(s), $_fingerprintCount Wi-Fi fingerprint(s) calibrated.'
+                          : 'Room-level calibration missing ($_rttApCount/3 RTT APs, $_fingerprintCount fingerprints). GPS alone cannot separate adjacent classrooms; devices will report Uncertain until Admin calibrates Wi-Fi or RTT APs.',
+                      icon: (_rttApCount >= 3 || _fingerprintCount > 0)
+                          ? Icons.wifi_tethering_rounded
+                          : Icons.info_outline_rounded,
+                      color: (_rttApCount >= 3 || _fingerprintCount > 0)
+                          ? AppColors.accent
+                          : AppColors.unknown,
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   if (isPreview) ...[
-                    const InfoBanner(
-                      message:
-                          'Previewing enrolled student devices in this room. Tap Start Attendance to open the official attendance window.',
-                      icon: Icons.play_circle_outline_rounded,
+                    SectionCard(
+                      title: 'Attendance Window',
+                      subtitle: widget.course.schedule.isNotEmpty
+                          ? 'Schedule: ${widget.course.schedule} · Students arriving during the window are updated to Present automatically.'
+                          : 'Students arriving during the active window are updated to Present automatically.',
+                      trailing: TextButton.icon(
+                        onPressed: _pickCustomEndTime,
+                        icon: const Icon(Icons.schedule_rounded, size: 16),
+                        label: Text(
+                          _customEndTime != null
+                              ? 'Ends ${Fmt.time(_customEndTime!)}'
+                              : 'End Time',
+                        ),
+                      ),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [15, 30, 50, 60, 90].map((mins) {
+                          final selected =
+                              _customEndTime == null && _windowMinutes == mins;
+                          return ChoiceChip(
+                            label: Text('$mins min'),
+                            selected: selected,
+                            onSelected: (_) => setState(() {
+                              _windowMinutes = mins;
+                              _customEndTime = null;
+                            }),
+                          );
+                        }).toList(),
+                      ),
                     ),
                     const SizedBox(height: 12),
                     FilledButton.icon(
@@ -421,10 +628,24 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                                 color: Colors.white,
                               ),
                             )
-                          : const Icon(Icons.play_arrow_rounded),
-                      label: Text(L10n.t('start_session', lang)),
+                          : const Icon(Icons.sensors_rounded),
+                      label: const Text('Activate Attendance'),
                     ),
                   ] else ...[
+                    if (isOpen && session.endsAt != null) ...[
+                      InfoBanner(
+                        message: DateTime.now().isBefore(session.endsAt!)
+                            ? 'Detection window active until ${Fmt.time(session.endsAt!)} · Late arrivals inside ${_roomDisplayTitle()} are updated to Present automatically.'
+                            : 'Detection window ended at ${Fmt.time(session.endsAt!)} · Review the detected list and tap Finalize Attendance.',
+                        icon: DateTime.now().isBefore(session.endsAt!)
+                            ? Icons.sensors_rounded
+                            : Icons.timer_off_outlined,
+                        color: DateTime.now().isBefore(session.endsAt!)
+                            ? AppColors.accent
+                            : AppColors.unknown,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     Row(
                       children: [
                         Expanded(
@@ -457,27 +678,25 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                       Row(
                         children: [
                           Expanded(
-                            flex: 3,
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.present,
-                              ),
-                              onPressed: _busy ? null : _finalizeAttendance,
-                              icon: const Icon(Icons.verified_rounded),
-                              label: Text(
-                                L10n.t('finalize_attendance', lang),
+                            child: OutlinedButton.icon(
+                              onPressed: _busy ? null : _openReviewAttendance,
+                              icon: const Icon(Icons.fact_check_outlined, size: 18),
+                              label: const Text(
+                                'Review Attendance',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            flex: 2,
-                            child: OutlinedButton.icon(
-                              onPressed: _busy ? null : _openRollCall,
-                              icon: const Icon(Icons.checklist_rtl_rounded),
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.present,
+                              ),
+                              onPressed: _busy ? null : _finalizeAttendance,
+                              icon: const Icon(Icons.verified_rounded, size: 18),
                               label: Text(
-                                L10n.t('roll_call', lang),
+                                L10n.t('finalize_attendance', lang),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -537,20 +756,104 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                     ),
                   const SizedBox(height: 20),
                   _SectionHeader(
-                    title: L10n.t('outside_unknown', lang),
+                    title: 'Detected in Other Rooms',
+                    count: otherRoomEntries.length,
+                    color: AppColors.accent,
+                    subtitle:
+                        'Detected inside another room boundary — never counted in ${_roomDisplayTitle()}',
+                  ),
+                  const SizedBox(height: 8),
+                  if (otherRoomEntries.isEmpty)
+                    const EmptyState(
+                      icon: Icons.meeting_room_outlined,
+                      message: 'No student devices detected in other rooms.',
+                    )
+                  else
+                    ...otherRoomEntries.map(
+                      (entry) => _StudentPresenceTile(
+                        entry: entry,
+                        isPreview: isPreview,
+                        isOpen: isOpen,
+                        isConfirmedPresent: _confirmedPresentIds.contains(
+                          entry.studentId,
+                        ),
+                        onToggleConfirmed: isPreview || !isOpen
+                            ? null
+                            : (checked) {
+                                setState(() {
+                                  _touchedIds.add(entry.studentId);
+                                  if (checked) {
+                                    _confirmedPresentIds.add(entry.studentId);
+                                  } else {
+                                    _confirmedPresentIds.remove(
+                                      entry.studentId,
+                                    );
+                                  }
+                                });
+                              },
+                        onManualMark: isPreview || !isOpen
+                            ? null
+                            : () => _manualMark(entry),
+                      ),
+                    ),
+                  const SizedBox(height: 20),
+                  _SectionHeader(
+                    title: 'Outside Room / Perimeter',
                     count: outsideEntries.length,
                     color: AppColors.unknown,
                     subtitle:
-                        'Other rooms, outside perimeter, or unverified — never counted inside',
+                        'Outside the room boundary — never counted inside',
                   ),
                   const SizedBox(height: 8),
                   if (outsideEntries.isEmpty)
                     const EmptyState(
                       icon: Icons.check_circle_outline_rounded,
-                      message: 'All enrolled students are inside the room.',
+                      message: 'No devices detected outside the room.',
                     )
                   else
                     ...outsideEntries.map(
+                      (entry) => _StudentPresenceTile(
+                        entry: entry,
+                        isPreview: isPreview,
+                        isOpen: isOpen,
+                        isConfirmedPresent: _confirmedPresentIds.contains(
+                          entry.studentId,
+                        ),
+                        onToggleConfirmed: isPreview || !isOpen
+                            ? null
+                            : (checked) {
+                                setState(() {
+                                  _touchedIds.add(entry.studentId);
+                                  if (checked) {
+                                    _confirmedPresentIds.add(entry.studentId);
+                                  } else {
+                                    _confirmedPresentIds.remove(
+                                      entry.studentId,
+                                    );
+                                  }
+                                });
+                              },
+                        onManualMark: isPreview || !isOpen
+                            ? null
+                            : () => _manualMark(entry),
+                      ),
+                    ),
+                  const SizedBox(height: 20),
+                  _SectionHeader(
+                    title: 'Unknown / Position Unavailable',
+                    count: unknownEntries.length,
+                    color: AppColors.muted,
+                    subtitle:
+                        'Detection unavailable, permission required, or device offline',
+                  ),
+                  const SizedBox(height: 8),
+                  if (unknownEntries.isEmpty)
+                    const EmptyState(
+                      icon: Icons.sensors_rounded,
+                      message: 'All enrolled devices have a known position.',
+                    )
+                  else
+                    ...unknownEntries.map(
                       (entry) => _StudentPresenceTile(
                         entry: entry,
                         isPreview: isPreview,
@@ -732,6 +1035,8 @@ class _StudentPresenceTile extends StatelessWidget {
               Text(
                 [
                   entry.studentCode,
+                  if (entry.detectedAt != null)
+                    'Detected ${Fmt.time(entry.detectedAt!)}',
                   if (entry.positioningMethod.isNotEmpty)
                     entry.positioningMethod,
                   if (entry.confidenceScore > 0)
@@ -754,25 +1059,13 @@ class _StudentPresenceTile extends StatelessWidget {
           trailing: isPreview
               ? null
               : (isOpen
-                    ? Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Checkbox(
-                            value: isConfirmedPresent,
-                            activeColor: AppColors.present,
-                            onChanged: onToggleConfirmed == null
-                                ? null
-                                : (v) => onToggleConfirmed!(v ?? false),
-                          ),
-                          IconButton(
-                            tooltip: 'Manual mark',
-                            onPressed: onManualMark,
-                            icon: const Icon(Icons.edit_note_rounded),
-                          ),
-                        ],
+                    ? IconButton(
+                        tooltip: 'Manual exception',
+                        onPressed: onManualMark,
+                        icon: const Icon(Icons.edit_note_rounded),
                       )
                     : StatusPill(status: entry.status)),
-          onTap: onManualMark,
+          onTap: isOpen ? onManualMark : null,
         ),
       ),
     );

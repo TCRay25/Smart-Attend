@@ -10,6 +10,7 @@ import '../common/profile_screen.dart';
 import '../common/widgets.dart';
 import 'admin_approvals_screen.dart';
 import 'admin_audit_screen.dart';
+import 'admin_campus_location_screen.dart';
 import 'admin_devices_screen.dart';
 import 'admin_import_screen.dart';
 import 'admin_indoor_config_screen.dart';
@@ -77,6 +78,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
           const LanguageToggleChip(),
           if (_tabIndex != 2)
             ProfileIconButton(onTap: () => setState(() => _tabIndex = 2)),
+          const SizedBox(width: 6),
         ],
       ),
       body: _tabIndex == 2
@@ -113,23 +115,23 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                 },
               ),
             ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: SmartBottomNavBar(
         selectedIndex: _tabIndex,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.dashboard_outlined),
-            selectedIcon: const Icon(Icons.dashboard_rounded),
+        onSelected: (idx) => setState(() => _tabIndex = idx),
+        items: [
+          SmartNavItem(
+            icon: Icons.dashboard_outlined,
+            selectedIcon: Icons.dashboard_rounded,
             label: L10n.t('overview', language),
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.admin_panel_settings_outlined),
-            selectedIcon: const Icon(Icons.admin_panel_settings_rounded),
+          SmartNavItem(
+            icon: Icons.admin_panel_settings_outlined,
+            selectedIcon: Icons.admin_panel_settings_rounded,
             label: L10n.t('manage', language),
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.person_outline_rounded),
-            selectedIcon: const Icon(Icons.person_rounded),
+          SmartNavItem(
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_rounded,
             label: L10n.t('profile', language),
           ),
         ],
@@ -358,6 +360,15 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         Card(
           child: Column(
             children: [
+              _ActionTile(
+                icon: Icons.place_outlined,
+                color: AppColors.primary,
+                title: 'Campus & Building Location',
+                subtitle:
+                    'Choose campus/building coordinates on Google Maps',
+                onTap: () => _push(const AdminCampusLocationScreen()),
+              ),
+              const Divider(height: 1),
               _ActionTile(
                 icon: Icons.meeting_room_outlined,
                 color: AppColors.primary,

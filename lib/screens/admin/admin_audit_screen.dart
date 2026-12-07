@@ -97,7 +97,7 @@ class _AdminAuditScreenState extends State<AdminAuditScreen> {
                             Text(
                               '${entry.actorName} · ${Fmt.dateTime(entry.createdAt)}',
                               style: const TextStyle(
-                                color: Colors.black54,
+                                color: AppColors.muted,
                                 fontSize: 12,
                               ),
                             ),

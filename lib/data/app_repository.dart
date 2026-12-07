@@ -6,6 +6,7 @@ abstract class AppRepository {
 
   Future<AppUser?> restoreSession();
   Future<AppUser> login({required String identifier, required String password});
+  Future<String> requestPasswordReset(String identifier);
   Future<void> logout();
 
   Future<RegistrationOptions> registrationOptions();
@@ -51,7 +52,12 @@ abstract class AppRepository {
     String? roomId,
   });
   Future<List<ClassSession>> courseSessions(String courseId);
-  Future<ClassSession> startSession(String courseId, {String? roomId});
+  Future<ClassSession> startSession(
+    String courseId, {
+    String? roomId,
+    DateTime? startsAt,
+    DateTime? endsAt,
+  });
   Future<LiveRoster> roomPreviewRoster(String courseId, String roomId);
   Future<LiveRoster> liveRoster(String sessionId);
   Future<void> manualMark({
