@@ -75,11 +75,9 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(titles[_tabIndex]),
-        actions: [
-          const LanguageToggleChip(),
-          if (_tabIndex != 2)
-            ProfileIconButton(onTap: () => setState(() => _tabIndex = 2)),
-          const SizedBox(width: 6),
+        actions: const [
+          LanguageToggleChip(),
+          SizedBox(width: 6),
         ],
       ),
       body: _tabIndex == 2

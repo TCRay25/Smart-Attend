@@ -471,11 +471,9 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(titles[_tabIndex]),
-        actions: [
-          const LanguageToggleChip(),
-          if (_tabIndex != 2)
-            ProfileIconButton(onTap: () => setState(() => _tabIndex = 2)),
-          const SizedBox(width: 6),
+        actions: const [
+          LanguageToggleChip(),
+          SizedBox(width: 6),
         ],
       ),
       body: _tabIndex == 2
@@ -605,41 +603,18 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                 ),
               ),
               const SizedBox(height: 18),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: AppColors.primaryDark,
-                        minimumSize: const Size.fromHeight(46),
-                      ),
-                      onPressed: () => _startTakeAttendanceFlow(data),
-                      icon: const Icon(Icons.sensors_rounded, size: 19),
-                      label: Text(L10n.t('take_attendance', language)),
-                    ),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: AppColors.primaryDark,
+                    minimumSize: const Size.fromHeight(46),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: BorderSide(
-                          color: Colors.white.withValues(alpha: 0.4),
-                        ),
-                        minimumSize: const Size.fromHeight(46),
-                      ),
-                      onPressed: _openCreateCourse,
-                      icon: const Icon(Icons.add_rounded, size: 19),
-                      label: Text(
-                        L10n.t('create_course', language),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ],
+                  onPressed: () => _startTakeAttendanceFlow(data),
+                  icon: const Icon(Icons.sensors_rounded, size: 19),
+                  label: Text(L10n.t('take_attendance', language)),
+                ),
               ),
             ],
           ),

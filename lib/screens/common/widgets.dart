@@ -592,15 +592,6 @@ class AppMenu extends StatelessWidget {
               app.language == AppLanguage.en ? AppLanguage.bn : AppLanguage.en,
             );
             break;
-          case 'profile':
-            if (!context.mounted) return;
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) =>
-                    const Scaffold(body: ProfileBody(showAppBar: true)),
-              ),
-            );
-            break;
           case 'logout':
             await app.logout();
             if (!context.mounted) return;
@@ -612,14 +603,6 @@ class AppMenu extends StatelessWidget {
         }
       },
       itemBuilder: (context) => [
-        PopupMenuItem(
-          value: 'profile',
-          child: ListTile(
-            leading: const Icon(Icons.person_outline_rounded),
-            title: Text(L10n.t('profile', app.language)),
-            contentPadding: EdgeInsets.zero,
-          ),
-        ),
         PopupMenuItem(
           value: 'theme',
           child: ListTile(
