@@ -465,5 +465,17 @@ class L10n {
       AppLanguage.en: "Today's Present Classes",
       AppLanguage.bn: 'আজকের উপস্থিত ক্লাসসমূহ',
     },
+    'no_classes_today': {
+      AppLanguage.en: 'No classes today',
+      AppLanguage.bn: 'আজ কোনো ক্লাস নেই',
+    },
+    'today_word': {
+      AppLanguage.en: 'today',
+      AppLanguage.bn: 'আজ',
+    },
+    'open_checkin_hint': {
+      AppLanguage.en: 'Open Check-in if you are in the classroom',
+      AppLanguage.bn: 'আপনি ক্লাসরুমে থাকলে চেক-ইন খুলুন',
+    },
   };
 }

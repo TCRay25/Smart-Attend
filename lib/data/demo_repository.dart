@@ -494,6 +494,65 @@ class DemoRepository implements AppRepository {
     _seedHistory('course-3', 5, 7);
     _seedHistory('course-4', 3, 7);
 
+    // Seed two closed sessions earlier today (1 Present, 1 Absent for 2021001)
+    // alongside the open session below so the Recent tab shows all states.
+    final nowUtc = DateTime.now().toUtc();
+    final dhakaNow = nowUtc.add(const Duration(hours: 6));
+    final todayStartUtc = DateTime.utc(
+      dhakaNow.year,
+      dhakaNow.month,
+      dhakaNow.day,
+    ).subtract(const Duration(hours: 6));
+    final closed1Start = nowUtc.difference(todayStartUtc) >=
+            const Duration(hours: 3)
+        ? nowUtc.subtract(const Duration(hours: 3)).toLocal()
+        : todayStartUtc.add(const Duration(minutes: 5)).toLocal();
+    final closed2Start = nowUtc.difference(todayStartUtc) >=
+            const Duration(hours: 2)
+        ? nowUtc.subtract(const Duration(hours: 2)).toLocal()
+        : todayStartUtc.add(const Duration(minutes: 20)).toLocal();
+
+    final closedPresentSession = _newSession(
+      'course-2',
+      startsAt: closed1Start,
+      endsAt: closed1Start.add(const Duration(minutes: 50)),
+      roomId: 'room-302',
+      status: 'closed',
+      closedAt: closed1Start.add(const Duration(minutes: 50)),
+      finalizedAt: closed1Start.add(const Duration(minutes: 50)),
+    );
+    _sessions.add(closedPresentSession);
+    final c2Enrolled = _enrollments['course-2']?.toList() ?? const [];
+    _attendance[closedPresentSession.id] = {
+      for (final sid in c2Enrolled) sid: AttendanceStatus.present,
+    };
+    _markedAt[closedPresentSession.id] = {
+      for (final sid in c2Enrolled)
+        sid: closed1Start.add(const Duration(minutes: 4)),
+    };
+
+    final closedAbsentSession = _newSession(
+      'course-1',
+      startsAt: closed2Start,
+      endsAt: closed2Start.add(const Duration(minutes: 50)),
+      roomId: 'room-301',
+      status: 'closed',
+      closedAt: closed2Start.add(const Duration(minutes: 50)),
+      finalizedAt: closed2Start.add(const Duration(minutes: 50)),
+    );
+    _sessions.add(closedAbsentSession);
+    final c1Enrolled = _enrollments['course-1']?.toList() ?? const [];
+    _attendance[closedAbsentSession.id] = {
+      for (final sid in c1Enrolled)
+        sid: sid == 'student-2021001'
+            ? AttendanceStatus.absent
+            : AttendanceStatus.present,
+    };
+    _markedAt[closedAbsentSession.id] = {
+      for (final sid in c1Enrolled)
+        sid: closed2Start.add(const Duration(minutes: 5)),
+    };
+
     final open = _newSession(
       'course-1',
       startsAt: DateTime.now().subtract(const Duration(minutes: 5)),
@@ -1979,6 +2038,44 @@ class DemoRepository implements AppRepository {
   ) async {
     final summary = await studentCourseSummary(courseId);
     return summary.sessions;
+  }
+
+  @override
+  Future<List<StudentTodayItem>> studentTodayActivity() async {
+    final user = _requireUser();
+    await autoCloseExpiredSessions();
+    final bounds = AppConfig.institutionTodayBoundsUtc();
+    final items = <StudentTodayItem>[];
+    for (final session in _sessions) {
+      if (!_isEnrolled(session.courseId, user.id)) continue;
+      final utc = session.startsAt.toUtc();
+      if (utc.isBefore(bounds.startUtc) || !utc.isBefore(bounds.endUtc)) {
+        continue;
+      }
+      final course = _course(session.courseId);
+      final rawStatus = _attendance[session.id]?[user.id];
+      final studentStatus = session.isOpen
+          ? rawStatus
+          : (rawStatus ?? AttendanceStatus.absent);
+      final detection = _detections[session.id]?[user.id];
+      final detected = detection?.presenceState == DevicePresenceState.detected;
+      items.add(
+        StudentTodayItem(
+          sessionId: session.id,
+          courseId: course.id,
+          courseCode: course.code,
+          courseTitle: course.title,
+          startsAt: session.startsAt,
+          endsAt: session.endsAt,
+          sessionStatus: session.isOpen ? 'open' : 'closed',
+          studentStatus: studentStatus,
+          markedAt: _markedAt[session.id]?[user.id],
+          detected: detected,
+        ),
+      );
+    }
+    items.sort((a, b) => b.startsAt.compareTo(a.startsAt));
+    return items;
   }
 
   @override

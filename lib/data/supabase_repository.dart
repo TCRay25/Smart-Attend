@@ -774,6 +774,16 @@ class SupabaseRepository implements AppRepository {
   }
 
   @override
+  Future<List<StudentTodayItem>> studentTodayActivity() async {
+    try {
+      final result = await _client.rpc('get_student_today_activity');
+      return _list(result).map(StudentTodayItem.fromJson).toList();
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
   Future<List<TodayPresentRecord>> studentTodayPresent() async {
     try {
       final uid = _client.auth.currentUser?.id;

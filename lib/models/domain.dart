@@ -1702,6 +1702,62 @@ class TodayPresentRecord {
   final String method;
 }
 
+class StudentTodayItem {
+  const StudentTodayItem({
+    required this.sessionId,
+    required this.courseId,
+    required this.courseCode,
+    required this.courseTitle,
+    required this.startsAt,
+    this.endsAt,
+    required this.sessionStatus,
+    this.studentStatus,
+    this.markedAt,
+    this.detected = false,
+  });
+
+  final String sessionId;
+  final String courseId;
+  final String courseCode;
+  final String courseTitle;
+  final DateTime startsAt;
+  final DateTime? endsAt;
+  final String sessionStatus;
+  final AttendanceStatus? studentStatus;
+  final DateTime? markedAt;
+  final bool detected;
+
+  bool get isOpen => sessionStatus.toLowerCase() == 'open';
+
+  factory StudentTodayItem.fromJson(Map<String, dynamic> json) {
+    final sessionStatus =
+        _str(json['session_status'], 'closed').toLowerCase() == 'open'
+        ? 'open'
+        : 'closed';
+    final rawStatus = json['student_status']?.toString().trim();
+    AttendanceStatus? mappedStatus;
+    if (rawStatus != null && rawStatus.isNotEmpty) {
+      mappedStatus = rawStatus.toLowerCase() == 'present'
+          ? AttendanceStatus.present
+          : AttendanceStatus.absent;
+    } else if (sessionStatus == 'closed') {
+      mappedStatus = AttendanceStatus.absent;
+    }
+    return StudentTodayItem(
+      sessionId: _str(json['session_id']),
+      courseId: _str(json['course_id']),
+      courseCode: _str(json['course_code']),
+      courseTitle: _str(json['course_title']),
+      startsAt: _date(json['starts_at']) ?? DateTime.now(),
+      endsAt: _date(json['ends_at']),
+      sessionStatus: sessionStatus,
+      studentStatus: mappedStatus,
+      markedAt: _date(json['marked_at']),
+      detected: _bool(json['detected']),
+    );
+  }
+}
+
 class ZoneLayout {
   const ZoneLayout({
     required this.id,

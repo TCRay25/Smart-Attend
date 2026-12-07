@@ -129,8 +129,9 @@ void main() {
     expect(find.text('Check in'), findsWidgets);
 
     await tester.tap(find.text('Recent').last);
-    await tester.pumpAndSettle();
-    expect(find.text("Today's Present Classes"), findsOneWidget);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('1 present · 1 absent today'), findsOneWidget);
 
     await tester.tap(find.text('Profile').last);
     await tester.pumpAndSettle();

@@ -13,6 +13,7 @@ import '../common/profile_screen.dart';
 import '../common/widgets.dart';
 import 'student_attendance_screen.dart';
 import 'student_checkin_screen.dart';
+import 'student_recent_tab.dart';
 
 class StudentHomeScreen extends StatefulWidget {
   const StudentHomeScreen({super.key});
@@ -21,50 +22,86 @@ class StudentHomeScreen extends StatefulWidget {
   State<StudentHomeScreen> createState() => _StudentHomeScreenState();
 }
 
-class _StudentHomeScreenState extends State<StudentHomeScreen> {
-  int _tabIndex = 0;
+class _StudentHomeScreenState extends State<StudentHomeScreen>
+    with WidgetsBindingObserver {
+  static const int _tabCourses = 0;
+  static const int _tabRecent = 1;
+  static const int _tabProfile = 2;
+
+  int _tabIndex = _tabCourses;
   late Future<List<_StudentCourse>> _future;
-  List<TodayPresentRecord> _todayPresent = const [];
+  List<StudentTodayItem> _todayActivity = const [];
   bool _loadingRecent = false;
   bool _hasUnreadRecent = false;
-  int _seenRecentCount = 0;
+  String _lastSeenFingerprint = '';
+  bool _appInForeground = true;
   Timer? _recentTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _future = _load();
     _loadRecent(initial: true);
-    _recentTimer = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) {
-        if (mounted) _loadRecent();
-      },
-    );
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _recentTimer?.cancel();
     super.dispose();
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _appInForeground = false;
+      _recentTimer?.cancel();
+    } else if (state == AppLifecycleState.resumed) {
+      _appInForeground = true;
+      _loadRecent();
+      _syncRecentTimer();
+    }
+  }
+
+  void _syncRecentTimer() {
+    _recentTimer?.cancel();
+    if (_tabIndex == _tabRecent && _appInForeground) {
+      _recentTimer = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) {
+          if (mounted && _tabIndex == _tabRecent && _appInForeground) {
+            _loadRecent();
+          }
+        },
+      );
+    }
+  }
+
+  String _fingerprintFor(List<StudentTodayItem> list) => list
+      .map(
+        (i) =>
+            '${i.sessionId}:${i.sessionStatus}:${i.studentStatus?.name ?? ''}:${i.detected}',
+      )
+      .join('|');
 
   Future<void> _loadRecent({bool initial = false}) async {
     if (_loadingRecent) return;
     _loadingRecent = true;
     try {
-      final list = await context.read<AppState>().repository.studentTodayPresent();
+      final list = await context.read<AppState>().repository.studentTodayActivity();
       if (!mounted) return;
+      final fp = _fingerprintFor(list);
       setState(() {
         if (initial) {
-          _seenRecentCount = list.length;
-        } else if (_tabIndex != 1 && list.length > _seenRecentCount) {
+          _lastSeenFingerprint = fp;
+        } else if (_tabIndex != _tabRecent && fp != _lastSeenFingerprint) {
           _hasUnreadRecent = true;
-        } else if (_tabIndex == 1) {
-          _seenRecentCount = list.length;
+        } else if (_tabIndex == _tabRecent) {
+          _lastSeenFingerprint = fp;
           _hasUnreadRecent = false;
         }
-        _todayPresent = list;
+        _todayActivity = list;
         _loadingRecent = false;
       });
     } catch (_) {
@@ -112,10 +149,14 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
           SizedBox(width: 6),
         ],
       ),
-      body: _tabIndex == 2
+      body: _tabIndex == _tabProfile
           ? const ProfileBody()
-          : _tabIndex == 1
-          ? _buildRecentTab(language)
+          : _tabIndex == _tabRecent
+          ? StudentRecentTab(
+              items: _todayActivity,
+              language: language,
+              onRefresh: _loadRecent,
+            )
           : RefreshIndicator(
               onRefresh: _refresh,
               child: FutureBuilder<List<_StudentCourse>>(
@@ -325,12 +366,13 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         onSelected: (idx) {
           setState(() {
             _tabIndex = idx;
-            if (idx == 1) {
+            if (idx == _tabRecent) {
               _hasUnreadRecent = false;
-              _seenRecentCount = _todayPresent.length;
+              _lastSeenFingerprint = _fingerprintFor(_todayActivity);
             }
           });
-          if (idx == 1) _loadRecent();
+          _syncRecentTimer();
+          if (idx == _tabRecent) _loadRecent();
         },
         items: [
           SmartNavItem(
@@ -349,93 +391,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             selectedIcon: Icons.person_rounded,
             label: L10n.t('profile', language),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRecentTab(AppLanguage language) {
-    final tokens = context.tokens;
-    return RefreshIndicator(
-      onRefresh: () => _loadRecent(),
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-        children: [
-          Text(
-            L10n.t('today_present_feed', language),
-            style: context.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          if (_todayPresent.isEmpty)
-            EmptyState(
-              icon: Icons.notifications_none_rounded,
-              message: L10n.t('no_present_today', language),
-            )
-          else
-            ..._todayPresent.map((rec) {
-              final timeStr = Fmt.time(rec.markedAt);
-              final courseLabel = rec.courseTitle.isNotEmpty
-                  ? '${rec.courseCode} · ${rec.courseTitle}'
-                  : rec.courseCode;
-              final feedLine = language == AppLanguage.bn
-                  ? 'আপনি $timeStr-এ $courseLabel ক্লাসে উপস্থিত চিহ্নিত হয়েছেন'
-                  : 'You were marked Present in $courseLabel at $timeStr';
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: SectionCard(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: AppColors.calendarPresent.withValues(
-                            alpha: 0.12,
-                          ),
-                          borderRadius: AppRadius.mdAll,
-                        ),
-                        child: const Icon(
-                          Icons.check_circle_rounded,
-                          color: AppColors.calendarPresent,
-                          size: 22,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              courseLabel,
-                              style: context.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              feedLine,
-                              style: context.textTheme.bodySmall?.copyWith(
-                                color: tokens.ink,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              timeStr,
-                              style: context.textTheme.labelSmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
         ],
       ),
     );
