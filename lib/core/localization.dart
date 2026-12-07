@@ -27,6 +27,12 @@ class L10n {
         return t('present');
       case AttendanceStatus.absent:
         return t('absent');
+      case AttendanceStatus.late:
+        return t('late');
+      case AttendanceStatus.excused:
+        return t('excused');
+      case AttendanceStatus.underReview:
+        return t('under_review');
     }
   }
 
@@ -278,6 +284,94 @@ class L10n {
     'student_panel': {
       AppLanguage.en: 'Student Workspace',
       AppLanguage.bn: 'শিক্ষার্থী প্যানেল',
+    },
+    'start_class': {
+      AppLanguage.en: 'Start Class',
+      AppLanguage.bn: 'ক্লাস শুরু করুন',
+    },
+    'zone_size': {
+      AppLanguage.en: 'Zone Size',
+      AppLanguage.bn: 'জোন সাইজ',
+    },
+    'zone_small': {
+      AppLanguage.en: 'Small',
+      AppLanguage.bn: 'ছোট',
+    },
+    'zone_medium': {
+      AppLanguage.en: 'Medium',
+      AppLanguage.bn: 'মাঝারি',
+    },
+    'zone_large': {
+      AppLanguage.en: 'Large',
+      AppLanguage.bn: 'বড়',
+    },
+    'teacher_zone_active': {
+      AppLanguage.en: 'Teacher Zone Active',
+      AppLanguage.bn: 'শিক্ষক জোন সক্রিয়',
+    },
+    'ble_advertising': {
+      AppLanguage.en: 'BLE Beacon Active',
+      AppLanguage.bn: 'BLE বিকন চালু',
+    },
+    'anchor_refreshed': {
+      AppLanguage.en: 'Anchor refreshed',
+      AppLanguage.bn: 'অ্যাঙ্কর আপডেট হয়েছে',
+    },
+    'uncertain': {
+      AppLanguage.en: 'Uncertain',
+      AppLanguage.bn: 'অনিশ্চিত',
+    },
+    'give_attendance': {
+      AppLanguage.en: 'Give Attendance',
+      AppLanguage.bn: 'উপস্থিতি দিন',
+    },
+    'late': {
+      AppLanguage.en: 'Late',
+      AppLanguage.bn: 'বিলম্বিত',
+    },
+    'excused': {
+      AppLanguage.en: 'Excused',
+      AppLanguage.bn: 'অনুমোদিত ছুটি',
+    },
+    'under_review': {
+      AppLanguage.en: 'Under Review',
+      AppLanguage.bn: 'পর্যালোচনাধীন',
+    },
+    'appeal': {
+      AppLanguage.en: 'Appeal',
+      AppLanguage.bn: 'আপিল করুন',
+    },
+    'appeal_absence': {
+      AppLanguage.en: 'Appeal Absence',
+      AppLanguage.bn: 'অনুপস্থিতির আপিল',
+    },
+    'appeal_submitted': {
+      AppLanguage.en: 'Appeal submitted for teacher review',
+      AppLanguage.bn: 'আপিল শিক্ষকের পর্যালোচনার জন্য পাঠানো হয়েছে',
+    },
+    'exam_eligible': {
+      AppLanguage.en: 'Eligible for Exam',
+      AppLanguage.bn: 'পরীক্ষার জন্য যোগ্য',
+    },
+    'exam_ineligible': {
+      AppLanguage.en: 'Not Eligible for Exam',
+      AppLanguage.bn: 'পরীক্ষার জন্য অযোগ্য',
+    },
+    'safe_misses': {
+      AppLanguage.en: 'Classes you can still miss',
+      AppLanguage.bn: 'আরও যত ক্লাস মিস করতে পারবেন',
+    },
+    'classes_needed': {
+      AppLanguage.en: 'Classes needed to reach 75%',
+      AppLanguage.bn: '৭৫% হতে আরও যত ক্লাস প্রয়োজন',
+    },
+    'attendance_calendar': {
+      AppLanguage.en: 'Attendance Calendar',
+      AppLanguage.bn: 'উপস্থিতি ক্যালেন্ডার',
+    },
+    'attendance_history': {
+      AppLanguage.en: 'Attendance History',
+      AppLanguage.bn: 'উপস্থিতির ইতিহাস',
     },
   };
 }

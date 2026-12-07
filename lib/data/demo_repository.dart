@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 
 import '../core/app_exception.dart';
+import '../core/canonical_json.dart';
 import '../core/csv_parser.dart';
 import '../core/indoor_locator.dart';
 import '../models/domain.dart';
@@ -55,6 +56,11 @@ class DemoRepository implements AppRepository {
   final Map<String, Map<String, DateTime>> _markedAt = {};
   final Map<String, Map<String, String>> _methods = {};
   final Map<String, Map<String, _DemoDetection>> _detections = {};
+  final Set<String> _usedNonces = {};
+  final Map<String, List<DateTime>> _probeRates = {};
+  final Map<String, List<Map<String, dynamic>>> _sessionAnchorWifi = {};
+  final Map<String, List<Map<String, dynamic>>> _anchorHistory = {};
+  final Map<String, Map<String, String>> _appeals = {};
   final Set<String> _validStudentIds = {};
   final List<DeviceRequest> _deviceRequests = [];
   final List<AuditEntry> _audit = [];
@@ -1018,6 +1024,169 @@ class DemoRepository implements AppRepository {
   }
 
   @override
+  Future<ClassSession> startZoneSession({
+    required String courseId,
+    required ZoneSize zoneSize,
+    required Map<String, dynamic> anchor,
+    String? roomId,
+    DateTime? startsAt,
+    DateTime? endsAt,
+  }) async {
+    _requireTeacher();
+    final user = _requireUser();
+    final course = _course(courseId);
+    if (course.teacherId != user.id) {
+      throw const AppException('You do not own this course.');
+    }
+    for (final existing in _sessions.where(
+      (session) => session.courseId == courseId && session.isOpen,
+    )) {
+      await _closeSessionInternal(existing);
+    }
+    final start = startsAt ?? DateTime.now();
+    final end = endsAt ?? start.add(const Duration(minutes: 50));
+    final lat = (anchor['latitude'] as num?)?.toDouble() ?? 23.0225;
+    final lon = (anchor['longitude'] as num?)?.toDouble() ?? 89.8266;
+    final acc = (anchor['gps_accuracy_m'] as num?)?.toDouble() ?? 10.0;
+    final radiusM =
+        (anchor['zone_radius_m'] as num?)?.toDouble() ?? zoneSize.defaultRadiusM;
+    final beaconId = (anchor['ble_beacon_id']?.toString().trim().isNotEmpty ?? false)
+        ? anchor['ble_beacon_id'].toString().trim()
+        : 'SA-${_idCounter + 1}';
+    final wifiList = (anchor['wifi_samples'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    final base = _newSession(
+      courseId,
+      startsAt: start,
+      endsAt: end,
+      roomId: roomId,
+    );
+    final session = ClassSession(
+      id: base.id,
+      courseId: base.courseId,
+      teacherId: base.teacherId,
+      shortId: base.shortId,
+      startsAt: base.startsAt,
+      endsAt: base.endsAt,
+      status: base.status,
+      roomId: roomId,
+      roomCode: base.roomCode,
+      courseCode: base.courseCode,
+      courseTitle: base.courseTitle,
+      enrolledCount: base.enrolledCount,
+      absentCount: base.enrolledCount,
+      anchorLat: lat,
+      anchorLon: lon,
+      anchorAccuracyM: acc,
+      zoneSize: zoneSize,
+      zoneRadiusM: radiusM,
+      anchorUpdatedAt: DateTime.now(),
+      bleBeaconId: beaconId,
+    );
+    _sessions.add(session);
+    _sessionAnchorWifi[session.id] = wifiList;
+    _anchorHistory[session.id] = [
+      {
+        'latitude': lat,
+        'longitude': lon,
+        'gps_accuracy_m': acc,
+        'captured_at': DateTime.now().toIso8601String(),
+      },
+    ];
+    _auditLog(
+      'zone_session_started',
+      'Started teacher-zone class for ${course.code} (${zoneSize.value}, ${radiusM.round()}m).',
+    );
+    return session;
+  }
+
+  @override
+  Future<DateTime> refreshSessionAnchor({
+    required String sessionId,
+    required Map<String, dynamic> anchor,
+  }) async {
+    _requireTeacher();
+    final idx = _sessions.indexWhere((s) => s.id == sessionId);
+    if (idx < 0) throw const AppException('Session not found.');
+    final s = _sessions[idx];
+    if (!s.isOpen) {
+      throw const AppException('Cannot refresh anchor on a closed session.');
+    }
+    final now = DateTime.now();
+    final lat = (anchor['latitude'] as num?)?.toDouble() ?? s.anchorLat;
+    final lon = (anchor['longitude'] as num?)?.toDouble() ?? s.anchorLon;
+    final acc =
+        (anchor['gps_accuracy_m'] as num?)?.toDouble() ?? s.anchorAccuracyM;
+    if (anchor['wifi_samples'] is List) {
+      _sessionAnchorWifi[sessionId] = (anchor['wifi_samples'] as List)
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    _sessions[idx] = ClassSession(
+      id: s.id,
+      courseId: s.courseId,
+      teacherId: s.teacherId,
+      shortId: s.shortId,
+      startsAt: s.startsAt,
+      endsAt: s.endsAt,
+      closedAt: s.closedAt,
+      finalizedAt: s.finalizedAt,
+      status: s.status,
+      roomId: s.roomId,
+      roomCode: s.roomCode,
+      courseCode: s.courseCode,
+      courseTitle: s.courseTitle,
+      presentCount: s.presentCount,
+      absentCount: s.absentCount,
+      enrolledCount: s.enrolledCount,
+      anchorLat: lat,
+      anchorLon: lon,
+      anchorAccuracyM: acc,
+      zoneSize: s.zoneSize,
+      zoneRadiusM: s.zoneRadiusM,
+      anchorUpdatedAt: now,
+      bleBeaconId: s.bleBeaconId,
+    );
+    _anchorHistory.putIfAbsent(sessionId, () => []).add({
+      'latitude': lat,
+      'longitude': lon,
+      'gps_accuracy_m': acc,
+      'captured_at': now.toIso8601String(),
+    });
+    return now;
+  }
+
+  @override
+  Future<void> submitAttendanceAppeal({
+    required String sessionId,
+    required String reason,
+  }) async {
+    final user = _requireUser();
+    final trimmed = reason.trim();
+    if (trimmed.length < 3) {
+      throw const AppException('Please provide a brief reason for your appeal.');
+    }
+    final session = _session(sessionId);
+    if (!_isEnrolled(session.courseId, user.id)) {
+      throw const AppException('You are not enrolled in this course.');
+    }
+    _appeals.putIfAbsent(sessionId, () => {})[user.id] = trimmed;
+    final current = _attendance[sessionId]?[user.id];
+    if (current == null || current == AttendanceStatus.absent) {
+      _attendance.putIfAbsent(sessionId, () => {})[user.id] =
+          AttendanceStatus.underReview;
+    }
+    _auditLog(
+      'attendance_appeal_submitted',
+      '${user.fullName} appealed absence for session $sessionId: $trimmed',
+    );
+  }
+
+  @override
   Future<LiveRoster> roomPreviewRoster(String courseId, String roomId) async {
     final user = _requireUser();
     final course = _course(courseId);
@@ -1347,6 +1516,176 @@ class DemoRepository implements AppRepository {
   }
 
   @override
+  Future<PresentResult> submitRawPresenceProbe({
+    required Map<String, dynamic> rawPayload,
+    required String payloadSignature,
+    String? integrityToken,
+  }) async {
+    final user = _requireUser();
+    final sessionId = (rawPayload['session_id'] ?? '').toString();
+    final roomId = (rawPayload['room_id'] ?? '').toString();
+    final nonce = (rawPayload['nonce'] ?? '').toString().trim();
+    final timestampMs = rawPayload['timestamp_ms'];
+    final isMock = rawPayload['is_mock_location'] == true;
+
+    if (isMock) {
+      throw const AppException('Mock location detected. Check-in rejected.');
+    }
+    if (nonce.length < 8) {
+      throw const AppException('Invalid nonce.');
+    }
+    if (timestampMs is! num ||
+        (DateTime.now().millisecondsSinceEpoch - timestampMs.toInt()).abs() >
+            30000) {
+      throw const AppException('Stale or invalid probe timestamp (>30s).');
+    }
+    final lat = rawPayload['latitude'];
+    final lon = rawPayload['longitude'];
+    if (lat is! num || lon is! num || (lat == 0 && lon == 0)) {
+      throw const AppException(
+        'Valid GPS coordinates are required for check-in.',
+      );
+    }
+
+    final session = _session(sessionId);
+    if (!session.isOpen) {
+      throw const AppException('This attendance session is closed.');
+    }
+    if (session.endsAt != null && DateTime.now().isAfter(session.endsAt!)) {
+      throw const AppException('The attendance detection window has ended.');
+    }
+    if (!_isEnrolled(session.courseId, user.id)) {
+      throw const AppException('You are not enrolled in this course.');
+    }
+    if (user.deviceStatus != DeviceStatus.approved) {
+      throw const AppException(
+        'Device is not approved. Bind this phone first.',
+      );
+    }
+    if (session.roomId != null &&
+        roomId.isNotEmpty &&
+        session.roomId != roomId) {
+      throw const AppException(
+        'Probe targets a different room than the active session.',
+      );
+    }
+
+    final secret = _deviceSecrets[user.id];
+    if (secret != null) {
+      final canonical = canonicalJsonEncode(rawPayload);
+      final expectedSig = Hmac(
+        sha256,
+        utf8.encode(secret),
+      ).convert(utf8.encode(canonical)).toString();
+      if (expectedSig.toLowerCase() != payloadSignature.toLowerCase()) {
+        throw const AppException('Payload HMAC signature is invalid.');
+      }
+    }
+
+    if (_usedNonces.contains(nonce)) {
+      throw const AppException('Replayed nonce rejected.');
+    }
+    final rateKey = '${user.id}:$sessionId';
+    final now = DateTime.now();
+    final recent = (_probeRates[rateKey] ?? <DateTime>[])
+        .where((t) => now.difference(t).inSeconds < 60)
+        .toList();
+    if (recent.length >= 6) {
+      throw const AppException('Rate limit exceeded. Wait before retrying.');
+    }
+    recent.add(now);
+    _probeRates[rateKey] = recent;
+    _usedNonces.add(nonce);
+
+    final targetRoomId = session.roomId ?? roomId;
+    final room = _rooms.cast<Room?>().firstWhere(
+      (r) => r?.id == targetRoomId,
+      orElse: () => null,
+    );
+    final building = room == null
+        ? null
+        : _buildings.cast<Building?>().firstWhere(
+            (b) => b?.id == room.buildingId,
+            orElse: () => null,
+          );
+    final probe = IndoorProbePayload.fromJson({
+      ...rawPayload,
+      'captured_at': DateTime.fromMillisecondsSinceEpoch(
+        timestampMs.toInt(),
+      ).toIso8601String(),
+    });
+
+    late final IndoorEvaluationResult eval;
+    if (session.isZoneSession &&
+        session.anchorLat != null &&
+        session.anchorLon != null) {
+      eval = _evaluateDemoZoneProbe(
+        session: session,
+        probe: probe,
+        anchorWifi: _sessionAnchorWifi[session.id] ?? const [],
+      );
+    } else {
+      final siblingRooms = room == null
+          ? const <Room>[]
+          : _rooms
+              .where(
+                (r) => r.buildingId == room.buildingId && r.floorId == room.floorId,
+              )
+              .toList();
+      final floorAps = room == null
+          ? const <RoomAccessPoint>[]
+          : _accessPoints.where((ap) => ap.floorId == room.floorId).toList();
+      final fpsByRoom = <String, List<RoomWifiFingerprint>>{
+        for (final r in siblingRooms) r.id: _fingerprints[r.id] ?? const [],
+      };
+      eval = room == null
+          ? const IndoorEvaluationResult(
+              presenceState: DevicePresenceState.uncertain,
+              positioningMethod: 'uncalibrated',
+              confidenceScore: 0.25,
+              explanation: 'Zone anchor not configured.',
+            )
+          : IndoorLocator.evaluate(
+              targetRoom: room,
+              building: building,
+              siblingRoomsOnFloor: siblingRooms,
+              floorAccessPoints: floorAps,
+              floorFingerprintsByRoom: fpsByRoom,
+              probe: probe,
+              config: _indoorConfig,
+            );
+    }
+
+    final det = _DemoDetection(
+      roomId: targetRoomId,
+      presenceState: eval.presenceState,
+      positioningMethod: eval.positioningMethod,
+      confidenceScore: eval.confidenceScore,
+    );
+    if (eval.presenceState == DevicePresenceState.detected) {
+      det.teacherDecision = 'confirmed';
+      if (_methods[sessionId]?[user.id] != 'manual') {
+        _attendance.putIfAbsent(sessionId, () => {})[user.id] =
+            AttendanceStatus.present;
+        _markedAt.putIfAbsent(sessionId, () => {})[user.id] = now;
+        _methods.putIfAbsent(sessionId, () => {})[user.id] =
+            eval.positioningMethod;
+      }
+    }
+    _detections.putIfAbsent(sessionId, () => {})[user.id] = det;
+
+    return PresentResult(
+      status: eval.presenceState == DevicePresenceState.detected
+          ? AttendanceStatus.present
+          : AttendanceStatus.absent,
+      presenceState: eval.presenceState,
+      confidenceScore: eval.confidenceScore,
+      positioningMethod: eval.positioningMethod,
+      message: eval.explanation,
+    );
+  }
+
+  @override
   Future<PresentResult> submitRoomPresenceProbe({
     required String sessionId,
     required String roomId,
@@ -1450,15 +1789,15 @@ class DemoRepository implements AppRepository {
     var present = 0;
     final sessions = <StudentSessionStatus>[];
     for (final session in closed) {
-      final status = _attendance[session.id]?[user.id] == AttendanceStatus.present
-          ? AttendanceStatus.present
-          : AttendanceStatus.absent;
-      if (status == AttendanceStatus.present) present++;
+      final status = _attendance[session.id]?[user.id] ?? AttendanceStatus.absent;
+      if (status.isCountedPresent) present++;
       sessions.add(
         StudentSessionStatus(
           sessionId: session.id,
           startsAt: session.startsAt,
           status: status,
+          method: _methods[session.id]?[user.id] ?? 'zone_fusion',
+          appealReason: _appeals[session.id]?[user.id],
         ),
       );
     }
@@ -1472,6 +1811,104 @@ class DemoRepository implements AppRepository {
       percentage: percentage.toDouble(),
       threshold: _indoorConfig.attendanceThreshold,
       sessions: sessions,
+    );
+  }
+
+  IndoorEvaluationResult _evaluateDemoZoneProbe({
+    required ClassSession session,
+    required IndoorProbePayload probe,
+    required List<Map<String, dynamic>> anchorWifi,
+  }) {
+    final zoneRadius = session.zoneRadiusM ?? 22.0;
+    final gpsDist = IndoorLocator.haversineMeters(
+      probe.latitude ?? 0,
+      probe.longitude ?? 0,
+      session.anchorLat!,
+      session.anchorLon!,
+    );
+    final effRadius = zoneRadius + min((probe.gpsAccuracyM ?? 15) + 10, 25) * 0.5;
+    final gpsScore = gpsDist <= effRadius
+        ? max(0.6, 1 - gpsDist / max(effRadius * 1.6, 1))
+        : (gpsDist <= effRadius * 1.8 ? 0.35 : 0.05);
+
+    double? wifiScore;
+    if (anchorWifi.isNotEmpty && probe.wifiSamples.isNotEmpty) {
+      final anchorMap = <String, int>{};
+      for (final a in anchorWifi) {
+        final b = (a['bssid'] ?? '').toString().toLowerCase();
+        final r = a['rssi'];
+        if (b.isNotEmpty && r is num) anchorMap[b] = r.toInt();
+      }
+      var overlap = 0;
+      var diffSum = 0.0;
+      for (final s in probe.wifiSamples) {
+        final b = s.bssid.toLowerCase();
+        if (anchorMap.containsKey(b)) {
+          overlap++;
+          diffSum += (s.rssi - anchorMap[b]!).abs();
+        }
+      }
+      if (overlap > 0) {
+        final union = anchorMap.length + probe.wifiSamples.length - overlap;
+        final jaccard = union > 0 ? overlap / union : 0.0;
+        final rssiScore = max(0.0, 1 - (diffSum / overlap) / 30.0);
+        wifiScore = (jaccard * 0.45 + rssiScore * 0.55).clamp(0.0, 1.0);
+      }
+    }
+
+    double? bleScore;
+    if (probe.bleRssi != null && probe.bleRssi! < 0) {
+      final bleDist = pow(10, (-59 - probe.bleRssi!) / 24.0).toDouble();
+      bleScore = bleDist <= zoneRadius
+          ? max(0.7, 1 - bleDist / max(zoneRadius * 1.5, 1))
+          : (bleDist <= zoneRadius * 1.6 ? 0.4 : 0.1);
+    }
+
+    var wSum = 0.4;
+    var weighted = gpsScore * 0.4;
+    final used = <String>['gps'];
+    if (wifiScore != null) {
+      wSum += 0.35;
+      weighted += wifiScore * 0.35;
+      used.add('wifi');
+    }
+    if (bleScore != null) {
+      wSum += 0.35;
+      weighted += bleScore * 0.35;
+      used.add('ble');
+    }
+    final fused = (weighted / wSum).clamp(0.0, 1.0);
+    final method = used.length >= 2
+        ? 'zone_fusion'
+        : (bleScore != null
+              ? 'teacher_zone_ble'
+              : (wifiScore != null ? 'teacher_zone_wifi' : 'teacher_zone_gps'));
+    if (fused >= _indoorConfig.minConfidenceScore) {
+      return IndoorEvaluationResult(
+        presenceState: DevicePresenceState.detected,
+        positioningMethod: method,
+        confidenceScore: fused,
+        distanceFromRoomM: gpsDist,
+        explanation:
+            'Verified inside teacher zone (${gpsDist.round()}m from anchor · ${used.join('+').toUpperCase()}).',
+      );
+    }
+    if (fused >= 0.42) {
+      return IndoorEvaluationResult(
+        presenceState: DevicePresenceState.uncertain,
+        positioningMethod: method,
+        confidenceScore: fused,
+        distanceFromRoomM: gpsDist,
+        explanation:
+            'Near zone boundary (${gpsDist.round()}m from anchor). Routed to teacher review.',
+      );
+    }
+    return IndoorEvaluationResult(
+      presenceState: DevicePresenceState.undetected,
+      positioningMethod: method,
+      confidenceScore: fused,
+      distanceFromRoomM: gpsDist,
+      explanation: 'Outside teacher zone (${gpsDist.round()}m from anchor).',
     );
   }
 

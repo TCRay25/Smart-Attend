@@ -106,30 +106,15 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
 
     final existingOpen = data.openSessions[selectedCourse.id];
     if (existingOpen != null) {
-      Room? openRoom;
-      for (final r in data.rooms) {
-        if (r.id == existingOpen.roomId) {
-          openRoom = r;
-          break;
-        }
-      }
-      openRoom ??= _defaultRoomFor(selectedCourse, data.rooms);
       await _openSessionScreen(
         course: selectedCourse,
         initialSession: existingOpen,
-        initialRoom: openRoom,
       );
       return;
     }
 
-    final selectedRoom = await _pickRoomSheet(
-      course: selectedCourse,
-      rooms: data.rooms,
-      language: lang,
-    );
-    if (selectedRoom == null || !mounted) return;
-
-    await _openSessionScreen(course: selectedCourse, initialRoom: selectedRoom);
+    // Teacher-location zone model: no room selection is required.
+    await _openSessionScreen(course: selectedCourse);
   }
 
   Future<Course?> _pickCourseSheet(
@@ -141,6 +126,8 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) {
+        final tokens = context.tokens;
+        final primary = context.colors.primary;
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
           child: Column(
@@ -149,23 +136,20 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.menu_book_rounded, color: AppColors.primary),
+                  Icon(Icons.menu_book_rounded, color: primary),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       'Select Course for ${L10n.t('take_attendance', language)}',
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
+                      style: context.textTheme.titleLarge,
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Step 1 of 2 · Choose which class roster to verify.',
-                style: TextStyle(color: AppColors.muted, fontSize: 13),
+                style: context.textTheme.bodySmall,
               ),
               const SizedBox(height: 14),
               ConstrainedBox(
@@ -178,40 +162,38 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                     final course = data.courses[idx];
                     final isLive = data.openSessions.containsKey(course.id);
                     return Material(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(16),
+                      color: tokens.surfaceSubtle,
+                      borderRadius: AppRadius.lgAll,
                       child: ListTile(
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: AppRadius.lgAll,
                           side: BorderSide(
-                            color: isLive
-                                ? AppColors.present
-                                : AppColors.border,
+                            color: isLive ? tokens.present : tokens.border,
                           ),
                         ),
                         leading: CircleAvatar(
                           backgroundColor: isLive
-                              ? AppColors.presentSoft
-                              : AppColors.primarySoft,
+                              ? tokens.presentSoft
+                              : tokens.primarySoft,
                           child: Icon(
                             isLive
                                 ? Icons.sensors_rounded
                                 : Icons.class_outlined,
-                            color: isLive
-                                ? AppColors.present
-                                : AppColors.primary,
+                            color: isLive ? tokens.present : primary,
                           ),
                         ),
                         title: Text(
                           '${course.code} · ${course.title}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                          style: context.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         subtitle: Text(
                           '${course.studentCount} ${L10n.t('students', language)} · ${course.room}',
                         ),
                         trailing: Icon(
                           Icons.chevron_right_rounded,
-                          color: isLive ? AppColors.present : AppColors.muted,
+                          color: isLive ? tokens.present : tokens.muted,
                         ),
                         onTap: () => Navigator.of(context).pop(course),
                       ),
@@ -296,6 +278,8 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
               return matchB && matchF;
             }).toList();
 
+            final tokens = context.tokens;
+            final primary = context.colors.primary;
             return Padding(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
               child: Column(
@@ -304,36 +288,33 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.meeting_room_outlined,
-                        color: AppColors.primary,
+                        color: primary,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Select Building, Floor & Room (${course.code})',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                          ),
+                          style: context.textTheme.titleLarge,
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     'Step 2 of 2 · Only registered student devices detected inside the selected room boundary will be counted.',
-                    style: TextStyle(color: AppColors.muted, fontSize: 13),
+                    style: context.textTheme.bodySmall,
                   ),
                   if (buildingNames.isNotEmpty) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpacing.md),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: buildingNames.entries.map((entry) {
                           final sel = currentBuildingId == entry.key;
                           return Padding(
-                            padding: const EdgeInsets.only(right: 8),
+                            padding: const EdgeInsets.only(right: AppSpacing.sm),
                             child: ChoiceChip(
                               label: Text(entry.value),
                               selected: sel,
@@ -348,14 +329,14 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                     ),
                   ],
                   if (floorsForBuilding.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: AppSpacing.sm),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: floorsForBuilding.entries.map((entry) {
                           final sel = currentFloorId == entry.key;
                           return Padding(
-                            padding: const EdgeInsets.only(right: 8),
+                            padding: const EdgeInsets.only(right: AppSpacing.sm),
                             child: ChoiceChip(
                               label: Text(entry.value),
                               selected: sel,
@@ -368,40 +349,38 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppSpacing.md),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 320),
                     child: ListView.separated(
                       shrinkWrap: true,
                       itemCount: filteredRooms.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
                       itemBuilder: (context, idx) {
                         final room = filteredRooms[idx];
                         final isSuggested = defaultRoom?.id == room.id;
                         return Material(
                           color: isSuggested
-                              ? AppColors.primarySoft
-                              : AppColors.surface,
-                          borderRadius: BorderRadius.circular(16),
+                              ? tokens.primarySoft
+                              : tokens.surfaceSubtle,
+                          borderRadius: AppRadius.lgAll,
                           child: ListTile(
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: AppRadius.lgAll,
                               side: BorderSide(
-                                color: isSuggested
-                                    ? AppColors.primary
-                                    : AppColors.border,
+                                color: isSuggested ? primary : tokens.border,
                                 width: isSuggested ? 1.5 : 1,
                               ),
                             ),
                             leading: CircleAvatar(
                               backgroundColor: isSuggested
-                                  ? AppColors.primary
-                                  : Colors.white,
+                                  ? primary
+                                  : tokens.surfaceCard,
                               child: Icon(
                                 Icons.meeting_room_rounded,
                                 color: isSuggested
-                                    ? Colors.white
-                                    : AppColors.primary,
+                                    ? context.colors.onPrimary
+                                    : primary,
                                 size: 20,
                               ),
                             ),
@@ -409,28 +388,29 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                               children: [
                                 Text(
                                   room.displayLabel,
-                                  style: const TextStyle(
+                                  style: context.textTheme.titleSmall?.copyWith(
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
                                 if (isSuggested) ...[
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: AppSpacing.sm),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 8,
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: AppColors.primary,
-                                      borderRadius: BorderRadius.circular(999),
+                                      color: primary,
+                                      borderRadius: BorderRadius.circular(AppRadius.pill),
                                     ),
-                                    child: const Text(
+                                    child: Text(
                                       'Assigned',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                      style: context.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: context.colors.onPrimary,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                     ),
                                   ),
                                 ],
@@ -438,7 +418,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                             ),
                             subtitle: Text(
                               '${room.name} · ${room.buildingName} ${room.floorName}\n${room.widthM.toStringAsFixed(1)}m × ${room.lengthM.toStringAsFixed(1)}m · Height ${room.heightM.toStringAsFixed(1)}m',
-                              style: const TextStyle(fontSize: 12),
+                              style: context.textTheme.bodySmall,
                             ),
                             isThreeLine: true,
                             trailing: const Icon(Icons.chevron_right_rounded),
@@ -554,12 +534,13 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       0,
       (sum, c) => sum + c.studentCount,
     );
+    final tokens = context.tokens;
+    final primary = context.colors.primary;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
       children: [
         HeroGradientCard(
-          colors: const [AppColors.primaryDark, AppColors.primary],
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -572,13 +553,12 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                     ),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
                     ),
-                    child: const Text(
+                    child: Text(
                       'Smart Attend · Faculty',
-                      style: TextStyle(
+                      style: context.textTheme.labelSmall?.copyWith(
                         color: Colors.white,
-                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -592,39 +572,34 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                       ),
                       decoration: BoxDecoration(
                         color: AppColors.present,
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
                       ),
                       child: Text(
                         '${data.openSessions.length} LIVE',
-                        style: const TextStyle(
+                        style: context.textTheme.labelSmall?.copyWith(
                           color: Colors.white,
-                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               Text(
                 user?.fullName ?? 'Instructor',
-                style: const TextStyle(
+                style: context.textTheme.headlineSmall?.copyWith(
                   color: Colors.white,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.4,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: AppSpacing.xs),
               Text(
                 [
                   if (user?.identifier.isNotEmpty == true) user!.identifier,
                   if (user?.departmentName.isNotEmpty == true)
                     user!.departmentName,
                 ].join(' · '),
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.8),
-                  fontSize: 13,
+                style: context.textTheme.bodySmall?.copyWith(
+                  color: Colors.white.withValues(alpha: 0.82),
                 ),
               ),
               const SizedBox(height: 18),
@@ -674,7 +649,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
               child: _MetricTile(
                 value: '${data.courses.length}',
                 label: 'Courses',
-                color: AppColors.primary,
+                color: primary,
                 icon: Icons.menu_book_rounded,
               ),
             ),
@@ -683,7 +658,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
               child: _MetricTile(
                 value: '$totalStudents',
                 label: 'Enrollments',
-                color: AppColors.present,
+                color: tokens.present,
                 icon: Icons.groups_outlined,
               ),
             ),
@@ -692,21 +667,19 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
               child: _MetricTile(
                 value: '${data.rooms.length}',
                 label: 'Rooms',
-                color: AppColors.adminNavy,
+                color: context.colors.secondary,
                 icon: Icons.meeting_room_outlined,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: AppSpacing.xl),
         Row(
           children: [
             Expanded(
               child: Text(
                 L10n.t('my_courses', language),
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                style: context.textTheme.titleMedium,
               ),
             ),
             TextButton.icon(
@@ -716,7 +689,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.sm),
         if (data.courses.isEmpty)
           EmptyState(
             icon: Icons.class_outlined,
@@ -731,166 +704,151 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           ...data.courses.map((course) {
             final open = data.openSessions[course.id];
             return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: SectionCard(
+                padding: AppSpacing.card,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.primarySoft,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                          ),
+                          child: Text(
+                            course.code,
+                            style: context.textTheme.labelMedium?.copyWith(
+                              color: primary,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Flexible(
+                          child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
+                              horizontal: 8,
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.primarySoft,
-                              borderRadius: BorderRadius.circular(999),
+                              color: tokens.surfaceSubtle,
+                              borderRadius: AppRadius.smAll,
+                              border: Border.all(color: tokens.border),
                             ),
                             child: Text(
-                              course.code,
-                              style: const TextStyle(
-                                color: AppColors.primary,
+                              course.room,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.textTheme.labelSmall?.copyWith(
+                                color: tokens.ink,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        if (open != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.presentSoft,
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
+                            ),
+                            child: Text(
+                              'LIVE · ${open.presentCount}/${course.studentCount}',
+                              style: context.textTheme.labelSmall?.copyWith(
+                                color: tokens.present,
                                 fontWeight: FontWeight.w800,
-                                fontSize: 12,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surface,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: AppColors.border),
-                              ),
-                              child: Text(
-                                course.room,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: AppColors.ink,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const Spacer(),
-                          if (open != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.presentSoft,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                'LIVE · ${open.presentCount}/${course.studentCount}',
-                                style: const TextStyle(
-                                  color: AppColors.present,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        course.title,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      course.title,
+                      style: context.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      [
+                        if (course.departmentName.isNotEmpty)
+                          course.departmentName,
+                        if (course.semesterName.isNotEmpty)
+                          course.semesterName,
+                        if (course.termName.isNotEmpty) course.termName,
+                        Fmt.count(
+                          course.studentCount,
+                          L10n.t('students', language),
                         ),
-                      ),
-                      const SizedBox(height: 4),
+                      ].join(' · '),
+                      style: context.textTheme.bodySmall,
+                    ),
+                    if (course.schedule.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.xs),
                       Text(
-                        [
-                          if (course.departmentName.isNotEmpty)
-                            course.departmentName,
-                          if (course.semesterName.isNotEmpty)
-                            course.semesterName,
-                          if (course.termName.isNotEmpty) course.termName,
-                          Fmt.count(
-                            course.studentCount,
-                            L10n.t('students', language),
-                          ),
-                        ].join(' · '),
-                        style: const TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 12,
-                        ),
+                        course.schedule,
+                        style: context.textTheme.bodySmall,
                       ),
-                      if (course.schedule.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          course.schedule,
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 12,
+                    ],
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: FilledButton.icon(
+                            onPressed: () => _startTakeAttendanceFlow(
+                              data,
+                              preselectedCourse: course,
+                            ),
+                            icon: Icon(
+                              open != null
+                                  ? Icons.sensors_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              open != null
+                                  ? 'Open Live Room'
+                                  : L10n.t('take_attendance', language),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      AttendanceSheetScreen(course: course),
+                                ),
+                              );
+                              await _refresh();
+                            },
+                            icon: const Icon(
+                              Icons.table_chart_outlined,
+                              size: 18,
+                            ),
+                            label: Text(
+                              L10n.t('sheets', language),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
                       ],
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: FilledButton.icon(
-                              onPressed: () => _startTakeAttendanceFlow(
-                                data,
-                                preselectedCourse: course,
-                              ),
-                              icon: Icon(
-                                open != null
-                                    ? Icons.sensors_rounded
-                                    : Icons.play_arrow_rounded,
-                                size: 18,
-                              ),
-                              label: Text(
-                                open != null
-                                    ? 'Open Live Room'
-                                    : L10n.t('take_attendance', language),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            flex: 2,
-                            child: OutlinedButton.icon(
-                              onPressed: () async {
-                                await Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        AttendanceSheetScreen(course: course),
-                                  ),
-                                );
-                                await _refresh();
-                              },
-                              icon: const Icon(
-                                Icons.table_chart_outlined,
-                                size: 18,
-                              ),
-                              label: Text(
-                                L10n.t('sheets', language),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -900,6 +858,8 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   }
 
   Widget _buildSheetsTab(_TeacherDashboardData data, AppLanguage language) {
+    final tokens = context.tokens;
+    final primary = context.colors.primary;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
@@ -908,7 +868,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
               'Attendance records use two statuses (Present / Absent). Score = (Present ÷ Total Sessions) × 100%.',
           icon: Icons.analytics_outlined,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         if (data.courses.isEmpty)
           EmptyState(
             icon: Icons.table_chart_outlined,
@@ -918,22 +878,25 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           ...data.courses.map(
             (course) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
+              child: SectionCard(
+                padding: EdgeInsets.zero,
                 child: ListTile(
                   contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
+                    horizontal: AppSpacing.lg,
+                    vertical: AppSpacing.sm,
                   ),
                   leading: CircleAvatar(
-                    backgroundColor: AppColors.primarySoft,
-                    child: const Icon(
+                    backgroundColor: tokens.primarySoft,
+                    child: Icon(
                       Icons.description_outlined,
-                      color: AppColors.primary,
+                      color: primary,
                     ),
                   ),
                   title: Text(
                     '${course.code} · ${course.title}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    style: context.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   subtitle: Text(
                     '${course.semesterName} · ${course.termName} · ${course.studentCount} students',
@@ -980,34 +943,26 @@ class _MetricTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: color, size: 18),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-                color: color,
-                height: 1.05,
-              ),
+    return SectionCard(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 18),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            value,
+            style: context.textTheme.headlineSmall?.copyWith(
+              color: color,
+              height: 1.05,
             ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: const TextStyle(
-                color: AppColors.muted,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: context.textTheme.labelMedium,
+          ),
+        ],
       ),
     );
   }

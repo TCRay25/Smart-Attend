@@ -13,6 +13,56 @@ class IndoorPositioningService extends ChangeNotifier {
   bool _isDetecting = false;
   bool get isDetecting => _isDetecting;
 
+  bool _bleBeaconActive = false;
+  bool get bleBeaconActive => _bleBeaconActive;
+
+  Future<bool> startBleBeacon(String beaconId) async {
+    if (kIsWeb || !Platform.isAndroid) {
+      _bleBeaconActive = false;
+      notifyListeners();
+      return false;
+    }
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'startBleBeacon',
+        {'beacon_id': beaconId},
+      );
+      _bleBeaconActive = raw?['active'] == true;
+      notifyListeners();
+      return _bleBeaconActive;
+    } on PlatformException {
+      _bleBeaconActive = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> stopBleBeacon() async {
+    if (_bleBeaconActive) {
+      _bleBeaconActive = false;
+      notifyListeners();
+    }
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('stopBleBeacon');
+    } on PlatformException {
+      // Ignore cleanup errors on unsupported devices.
+    }
+  }
+
+  Future<Map<String, dynamic>?> scanTeacherBeacon(String? beaconId) async {
+    if (kIsWeb || !Platform.isAndroid) return null;
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'scanTeacherBeacon',
+        {'beacon_id': beaconId ?? ''},
+      );
+      return raw;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   Future<bool> isGoogleMapsConfigured() async {
     if (kIsWeb || !Platform.isAndroid) return false;
     try {

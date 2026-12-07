@@ -36,8 +36,15 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   bool _busy = false;
   String? _error;
   Timer? _pollTimer;
+  Timer? _anchorRefreshTimer;
   int _windowMinutes = 50;
   DateTime? _customEndTime;
+  ZoneSize _zoneSize = ZoneSize.medium;
+  bool _bleActive = false;
+  DateTime? _lastAnchorAt;
+  double? _anchorLat;
+  double? _anchorLon;
+  int _anchorWifiCount = 0;
 
   /// Student IDs currently confirmed Present when finalizing a live room session.
   final Set<String> _confirmedPresentIds = {};
@@ -54,6 +61,8 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _anchorRefreshTimer?.cancel();
+    context.read<AppState>().indoorPositioning.stopBleBeacon();
     super.dispose();
   }
 
@@ -64,25 +73,27 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
     });
     try {
       final repo = context.read<AppState>().repository;
-      if (_selectedRoom == null) {
-        final rooms = await repo.rooms();
-        final targetId = _session?.roomId ?? widget.course.roomId;
-        for (final room in rooms) {
-          if (room.id == targetId) {
-            _selectedRoom = room;
-            break;
-          }
-        }
-        _selectedRoom ??= rooms.isNotEmpty ? rooms.first : null;
+      if (_session?.zoneSize != null) {
+        _zoneSize = _session!.zoneSize!;
+        _lastAnchorAt = _session!.anchorUpdatedAt;
+        _anchorLat = _session!.anchorLat;
+        _anchorLon = _session!.anchorLon;
       }
-      await _loadRoster();
-      if (_selectedRoom != null) {
+      if (_session != null) {
+        await _loadRoster();
+        if (_session!.isOpen && _session!.isZoneSession) {
+          _startAnchorRefreshTimer();
+        }
+      } else if (_selectedRoom != null) {
+        await _loadRoster();
         try {
           final aps = await repo.roomAccessPoints(_selectedRoom!.floorId);
           final fps = await repo.roomFingerprints(_selectedRoom!.id);
           _rttApCount = aps.where((a) => a.supportsRtt).length;
           _fingerprintCount = fps.length;
         } catch (_) {}
+      } else {
+        setState(() => _loading = false);
       }
       _ensurePolling();
     } catch (e) {
@@ -91,6 +102,86 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
         _error = e.toString();
         _loading = false;
       });
+    }
+  }
+
+  void _startAnchorRefreshTimer() {
+    _anchorRefreshTimer?.cancel();
+    // Refresh teacher anchor every 2.5 minutes while session is open.
+    _anchorRefreshTimer = Timer.periodic(
+      const Duration(seconds: 150),
+      (_) => _refreshAnchor(silent: true),
+    );
+  }
+
+  Future<Map<String, dynamic>> _captureTeacherAnchor() async {
+    final app = context.read<AppState>();
+    await app.indoorPositioning.requestPermissions();
+    final probe = await app.indoorPositioning.captureProbe();
+    return {
+      'latitude': probe.latitude ?? 23.0225,
+      'longitude': probe.longitude ?? 89.8266,
+      'gps_accuracy_m': probe.gpsAccuracyM ?? 12.0,
+      'wifi_samples': probe.wifiSamples.map((s) => s.toJson()).toList(),
+      'zone_radius_m': _zoneSize.defaultRadiusM,
+    };
+  }
+
+  Future<void> _refreshAnchor({bool silent = false}) async {
+    final session = _session;
+    if (session == null || !session.isOpen) return;
+    try {
+      final anchor = await _captureTeacherAnchor();
+      if (!mounted) return;
+      final updatedAt = await context
+          .read<AppState>()
+          .repository
+          .refreshSessionAnchor(sessionId: session.id, anchor: anchor);
+      if (!mounted) return;
+      setState(() {
+        _lastAnchorAt = updatedAt;
+        _anchorLat = (anchor['latitude'] as num?)?.toDouble();
+        _anchorLon = (anchor['longitude'] as num?)?.toDouble();
+        _anchorWifiCount = (anchor['wifi_samples'] as List? ?? const []).length;
+      });
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${L10n.t('anchor_refreshed')} (${Fmt.time(updatedAt)})',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      // Keep session running even if a periodic refresh fails.
+    }
+  }
+
+  Future<void> _quickOverride(RosterEntry entry, bool markPresent) async {
+    final session = _session;
+    if (session == null || !session.isOpen) return;
+    final target = markPresent
+        ? AttendanceStatus.present
+        : AttendanceStatus.absent;
+    setState(() {
+      _touchedIds.add(entry.studentId);
+      if (markPresent) {
+        _confirmedPresentIds.add(entry.studentId);
+      } else {
+        _confirmedPresentIds.remove(entry.studentId);
+      }
+    });
+    try {
+      await context.read<AppState>().repository.manualMark(
+        sessionId: session.id,
+        studentId: entry.studentId,
+        status: target,
+        reason: 'One-tap teacher override',
+      );
+      await _loadRoster(silent: true);
+    } catch (e) {
+      if (mounted) await showError(context, e);
     }
   }
 
@@ -123,7 +214,9 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
           _selectedRoom!.id,
         );
       } else {
-        throw StateError('No session or room selected');
+        if (!mounted) return;
+        setState(() => _loading = false);
+        return;
       }
 
       if (!mounted) return;
@@ -157,32 +250,37 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
       _error = null;
     });
     try {
-      final repo = context.read<AppState>().repository;
+      final app = context.read<AppState>();
+      final repo = app.repository;
       final now = DateTime.now();
       final endsAt = (_customEndTime != null && _customEndTime!.isAfter(now))
           ? _customEndTime!
           : now.add(Duration(minutes: _windowMinutes));
-      final started = await repo.startSession(
-        widget.course.id,
+      final anchor = await _captureTeacherAnchor();
+      final started = await repo.startZoneSession(
+        courseId: widget.course.id,
+        zoneSize: _zoneSize,
+        anchor: anchor,
         roomId: _selectedRoom?.id,
         startsAt: now,
         endsAt: endsAt,
       );
+      final bleStarted = await app.indoorPositioning.startBleBeacon(
+        started.bleBeaconId ?? started.id,
+      );
       if (!mounted) return;
       setState(() {
         _session = started;
+        _bleActive = bleStarted;
+        _lastAnchorAt = started.anchorUpdatedAt ?? DateTime.now();
+        _anchorLat = started.anchorLat;
+        _anchorLon = started.anchorLon;
+        _anchorWifiCount = (anchor['wifi_samples'] as List? ?? const []).length;
         _busy = false;
       });
       await _loadRoster();
-      if (_selectedRoom != null) {
-        try {
-          final aps = await repo.roomAccessPoints(_selectedRoom!.floorId);
-          final fps = await repo.roomFingerprints(_selectedRoom!.id);
-          _rttApCount = aps.where((a) => a.supportsRtt).length;
-          _fingerprintCount = fps.length;
-        } catch (_) {}
-      }
       _ensurePolling();
+      _startAnchorRefreshTimer();
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -234,8 +332,11 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
           );
       if (!mounted) return;
       _pollTimer?.cancel();
+      _anchorRefreshTimer?.cancel();
+      await context.read<AppState>().indoorPositioning.stopBleBeacon();
       setState(() {
         _session = finalized;
+        _bleActive = false;
         _busy = false;
       });
       await _loadRoster();
@@ -334,7 +435,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                 const SizedBox(height: 4),
                 Text(
                   'Present: $presentCount · Absent: $absentCount · Only Present & Absent are recorded.',
-                  style: const TextStyle(color: AppColors.muted, fontSize: 12.5),
+                  style: context.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
                 ConstrainedBox(
@@ -360,10 +461,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                         ),
                         subtitle: Text(
                           '${entry.studentCode} · ${entry.isInsideSelectedRoom ? 'Inside Room' : entry.isOutsidePerimeter ? 'Outside' : 'Unknown'}',
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 11.5,
-                          ),
+                          style: context.textTheme.labelSmall,
                         ),
                         trailing: Switch(
                           value: isPresent,
@@ -527,7 +625,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
             ),
             Text(
               widget.course.title,
-              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+              style: context.textTheme.bodySmall,
             ),
           ],
         ),
@@ -554,21 +652,97 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  RoomBlueprintCard(
-                    roomLabel: _roomDisplayTitle(),
-                    roomSubtitle: roomSubtitle,
-                    dimensionsText: dimensions,
-                    insideCount: roster?.insideCount ?? 0,
-                    outsideOrUnknownCount: roster?.outsideOrUnknownCount ?? 0,
-                    isLive: isOpen,
-                    statusLabel: isPreview
-                        ? 'Room Selected · Ready to Activate'
-                        : (isOpen
-                              ? 'Indoor Detection Active'
-                              : 'Session Finalized'),
-                    lastUpdatedText: lastUpdatedText,
-                    aspectRatio: aspect,
-                  ),
+                  if (_selectedRoom != null)
+                    RoomBlueprintCard(
+                      roomLabel: _roomDisplayTitle(),
+                      roomSubtitle: roomSubtitle,
+                      dimensionsText: dimensions,
+                      insideCount: roster?.insideCount ?? 0,
+                      outsideOrUnknownCount: roster?.outsideOrUnknownCount ?? 0,
+                      isLive: isOpen,
+                      statusLabel: isPreview
+                          ? 'Room Selected · Ready to Activate'
+                          : (isOpen
+                                ? 'Indoor Detection Active'
+                                : 'Session Finalized'),
+                      lastUpdatedText: lastUpdatedText,
+                      aspectRatio: aspect,
+                    )
+                  else
+                    HeroGradientCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
+                                ),
+                                child: Text(
+                                  isPreview
+                                      ? L10n.t('start_class', lang)
+                                      : (isOpen
+                                            ? L10n.t('teacher_zone_active', lang)
+                                            : 'Session Finalized'),
+                                  style: context.textTheme.labelSmall?.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const Spacer(),
+                              if (isOpen)
+                                IconButton(
+                                  tooltip: 'Refresh Anchor',
+                                  onPressed: () => _refreshAnchor(),
+                                  icon: const Icon(
+                                    Icons.my_location_rounded,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            '${widget.course.code} · ${widget.course.title}',
+                            style: context.textTheme.titleLarge?.copyWith(
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            isPreview
+                                ? 'Zone: ${_zoneSize.value.toUpperCase()} (~${_zoneSize.defaultRadiusM.round()}m) · No room selection required'
+                                : 'Zone: ${(session.zoneSize ?? _zoneSize).value.toUpperCase()} (~${(session.zoneRadiusM ?? _zoneSize.defaultRadiusM).round()}m)'
+                                      '${_bleActive ? ' · ${L10n.t('ble_advertising', lang)}' : ' · GPS + Wi-Fi Anchor'}'
+                                      '${_lastAnchorAt != null ? ' · Updated ${Fmt.time(_lastAnchorAt!)}' : ''}',
+                            style: context.textTheme.bodySmall?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.85),
+                            ),
+                          ),
+                          if (!isPreview &&
+                              _anchorLat != null &&
+                              _anchorLon != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Anchor: ${_anchorLat!.toStringAsFixed(4)}, ${_anchorLon!.toStringAsFixed(4)} · $_anchorWifiCount Wi-Fi AP(s)',
+                              style: context.textTheme.labelSmall?.copyWith(
+                                color: Colors.white.withValues(alpha: 0.72),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   if (_selectedRoom != null) ...[
                     const SizedBox(height: 10),
                     InfoBanner(
@@ -585,6 +759,31 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                   ],
                   const SizedBox(height: 14),
                   if (isPreview) ...[
+                    SectionCard(
+                      title: L10n.t('zone_size', lang),
+                      subtitle:
+                          'Set proximity radius around your phone (GPS + Wi-Fi + BLE beacon).',
+                      child: SegmentedButton<ZoneSize>(
+                        segments: [
+                          ButtonSegment(
+                            value: ZoneSize.small,
+                            label: Text('${L10n.t('zone_small', lang)} (12m)'),
+                          ),
+                          ButtonSegment(
+                            value: ZoneSize.medium,
+                            label: Text('${L10n.t('zone_medium', lang)} (22m)'),
+                          ),
+                          ButtonSegment(
+                            value: ZoneSize.large,
+                            label: Text('${L10n.t('zone_large', lang)} (38m)'),
+                          ),
+                        ],
+                        selected: {_zoneSize},
+                        onSelectionChanged: (sel) =>
+                            setState(() => _zoneSize = sel.first),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     SectionCard(
                       title: 'Attendance Window',
                       subtitle: widget.course.schedule.isNotEmpty
@@ -629,7 +828,11 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                               ),
                             )
                           : const Icon(Icons.sensors_rounded),
-                      label: const Text('Activate Attendance'),
+                      label: Text(
+                        _selectedRoom != null
+                            ? 'Activate Attendance'
+                            : L10n.t('start_class', lang),
+                      ),
                     ),
                   ] else ...[
                     if (isOpen && session.endsAt != null) ...[
@@ -654,8 +857,8 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                             value: isOpen
                                 ? _confirmedPresentIds.length
                                 : (roster?.presentCount ?? 0),
-                            color: AppColors.present,
-                            bg: AppColors.presentSoft,
+                            color: context.tokens.present,
+                            bg: context.tokens.presentSoft,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -667,8 +870,8 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                                           _confirmedPresentIds.length)
                                       .clamp(0, 9999)
                                 : (roster?.absentCount ?? 0),
-                            color: AppColors.absent,
-                            bg: AppColors.absentSoft,
+                            color: context.tokens.absent,
+                            bg: context.tokens.absentSoft,
                           ),
                         ),
                       ],
@@ -737,18 +940,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                         ),
                         onToggleConfirmed: isPreview || !isOpen
                             ? null
-                            : (checked) {
-                                setState(() {
-                                  _touchedIds.add(entry.studentId);
-                                  if (checked) {
-                                    _confirmedPresentIds.add(entry.studentId);
-                                  } else {
-                                    _confirmedPresentIds.remove(
-                                      entry.studentId,
-                                    );
-                                  }
-                                });
-                              },
+                            : (checked) => _quickOverride(entry, checked),
                         onManualMark: isPreview || !isOpen
                             ? null
                             : () => _manualMark(entry),
@@ -779,18 +971,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                         ),
                         onToggleConfirmed: isPreview || !isOpen
                             ? null
-                            : (checked) {
-                                setState(() {
-                                  _touchedIds.add(entry.studentId);
-                                  if (checked) {
-                                    _confirmedPresentIds.add(entry.studentId);
-                                  } else {
-                                    _confirmedPresentIds.remove(
-                                      entry.studentId,
-                                    );
-                                  }
-                                });
-                              },
+                            : (checked) => _quickOverride(entry, checked),
                         onManualMark: isPreview || !isOpen
                             ? null
                             : () => _manualMark(entry),
@@ -821,18 +1002,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                         ),
                         onToggleConfirmed: isPreview || !isOpen
                             ? null
-                            : (checked) {
-                                setState(() {
-                                  _touchedIds.add(entry.studentId);
-                                  if (checked) {
-                                    _confirmedPresentIds.add(entry.studentId);
-                                  } else {
-                                    _confirmedPresentIds.remove(
-                                      entry.studentId,
-                                    );
-                                  }
-                                });
-                              },
+                            : (checked) => _quickOverride(entry, checked),
                         onManualMark: isPreview || !isOpen
                             ? null
                             : () => _manualMark(entry),
@@ -842,7 +1012,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                   _SectionHeader(
                     title: 'Unknown / Position Unavailable',
                     count: unknownEntries.length,
-                    color: AppColors.muted,
+                    color: context.tokens.muted,
                     subtitle:
                         'Detection unavailable, permission required, or device offline',
                   ),
@@ -863,18 +1033,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                         ),
                         onToggleConfirmed: isPreview || !isOpen
                             ? null
-                            : (checked) {
-                                setState(() {
-                                  _touchedIds.add(entry.studentId);
-                                  if (checked) {
-                                    _confirmedPresentIds.add(entry.studentId);
-                                  } else {
-                                    _confirmedPresentIds.remove(
-                                      entry.studentId,
-                                    );
-                                  }
-                                });
-                              },
+                            : (checked) => _quickOverride(entry, checked),
                         onManualMark: isPreview || !isOpen
                             ? null
                             : () => _manualMark(entry),
@@ -963,7 +1122,7 @@ class _SectionHeader extends StatelessWidget {
               ),
               Text(
                 subtitle,
-                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                style: context.textTheme.bodySmall,
               ),
             ],
           ),
@@ -1042,7 +1201,7 @@ class _StudentPresenceTile extends StatelessWidget {
                   if (entry.confidenceScore > 0)
                     '${(entry.confidenceScore * 100).round()}% conf.',
                 ].join(' · '),
-                style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                style: context.textTheme.bodySmall,
               ),
               const SizedBox(height: 6),
               Wrap(
@@ -1059,10 +1218,26 @@ class _StudentPresenceTile extends StatelessWidget {
           trailing: isPreview
               ? null
               : (isOpen
-                    ? IconButton(
-                        tooltip: 'Manual exception',
-                        onPressed: onManualMark,
-                        icon: const Icon(Icons.edit_note_rounded),
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: isConfirmedPresent
+                                ? 'Mark Absent'
+                                : 'Mark Present',
+                            onPressed: onToggleConfirmed == null
+                                ? null
+                                : () => onToggleConfirmed!(!isConfirmedPresent),
+                            icon: Icon(
+                              isConfirmedPresent
+                                  ? Icons.check_circle_rounded
+                                  : Icons.radio_button_unchecked_rounded,
+                              color: isConfirmedPresent
+                                  ? context.tokens.present
+                                  : context.tokens.absent,
+                            ),
+                          ),
+                        ],
                       )
                     : StatusPill(status: entry.status)),
           onTap: isOpen ? onManualMark : null,
@@ -1115,7 +1290,7 @@ class _ManualMarkDialogState extends State<_ManualMarkDialog> {
         children: [
           Text(
             'ID: ${widget.entry.studentCode}',
-            style: const TextStyle(color: AppColors.muted, fontSize: 13),
+            style: context.textTheme.bodySmall,
           ),
           const SizedBox(height: 14),
           SegmentedButton<AttendanceStatus>(
@@ -1215,7 +1390,7 @@ class _RollCallDialogState extends State<_RollCallDialog> {
             const SizedBox(height: 10),
             Text(
               'Tap exceptions to mark ${exceptionTarget == AttendanceStatus.present ? 'Present' : 'Absent'}:',
-              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+              style: context.textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
             ConstrainedBox(

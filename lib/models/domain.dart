@@ -42,9 +42,42 @@ enum AccountStatus {
   String get value => name;
 }
 
+enum ZoneSize {
+  small,
+  medium,
+  large;
+
+  static ZoneSize parse(String? value) {
+    switch (value?.toLowerCase()) {
+      case 'small':
+        return ZoneSize.small;
+      case 'large':
+        return ZoneSize.large;
+      default:
+        return ZoneSize.medium;
+    }
+  }
+
+  String get value => name;
+
+  double get defaultRadiusM {
+    switch (this) {
+      case ZoneSize.small:
+        return 12.0;
+      case ZoneSize.medium:
+        return 22.0;
+      case ZoneSize.large:
+        return 38.0;
+    }
+  }
+}
+
 enum AttendanceStatus {
   present,
-  absent;
+  absent,
+  late,
+  excused,
+  underReview;
 
   static AttendanceStatus? parse(String? value) {
     switch (value?.toLowerCase()) {
@@ -52,9 +85,13 @@ enum AttendanceStatus {
         return AttendanceStatus.present;
       case 'absent':
         return AttendanceStatus.absent;
-      // Map any legacy database strings cleanly onto the two supported statuses.
       case 'late':
-        return AttendanceStatus.present;
+        return AttendanceStatus.late;
+      case 'excused':
+        return AttendanceStatus.excused;
+      case 'under_review':
+      case 'underreview':
+        return AttendanceStatus.underReview;
       case 'partial':
         return AttendanceStatus.absent;
       default:
@@ -62,9 +99,30 @@ enum AttendanceStatus {
     }
   }
 
-  String get value => name;
+  String get value {
+    if (this == AttendanceStatus.underReview) return 'under_review';
+    return name;
+  }
 
-  String get shortLabel => this == AttendanceStatus.present ? 'P' : 'A';
+  bool get isCountedPresent =>
+      this == AttendanceStatus.present ||
+      this == AttendanceStatus.late ||
+      this == AttendanceStatus.excused;
+
+  String get shortLabel {
+    switch (this) {
+      case AttendanceStatus.present:
+        return 'P';
+      case AttendanceStatus.absent:
+        return 'A';
+      case AttendanceStatus.late:
+        return 'L';
+      case AttendanceStatus.excused:
+        return 'E';
+      case AttendanceStatus.underReview:
+        return 'R';
+    }
+  }
 }
 
 enum DeviceStatus {
@@ -800,11 +858,14 @@ class IndoorProbePayload {
     this.latitude,
     this.longitude,
     this.gpsAccuracyM,
+    this.isMockLocation = false,
     this.pressureHpa,
     this.connectedBssid = '',
     this.connectedSsid = '',
     this.connectedRssi,
     this.wifiSamples = const [],
+    this.bleRssi,
+    this.bleBeaconId,
     this.limitationNote = '',
   });
 
@@ -812,11 +873,14 @@ class IndoorProbePayload {
   final double? latitude;
   final double? longitude;
   final double? gpsAccuracyM;
+  final bool isMockLocation;
   final double? pressureHpa;
   final String connectedBssid;
   final String connectedSsid;
   final int? connectedRssi;
   final List<WifiSignalSample> wifiSamples;
+  final int? bleRssi;
+  final String? bleBeaconId;
   final String limitationNote;
 
   Map<String, dynamic> toJson() => {
@@ -824,11 +888,15 @@ class IndoorProbePayload {
     if (latitude != null) 'latitude': latitude,
     if (longitude != null) 'longitude': longitude,
     if (gpsAccuracyM != null) 'gps_accuracy_m': gpsAccuracyM,
+    'is_mock_location': isMockLocation,
     if (pressureHpa != null) 'pressure_hpa': pressureHpa,
     'connected_bssid': connectedBssid,
     'connected_ssid': connectedSsid,
     if (connectedRssi != null) 'connected_rssi': connectedRssi,
     'wifi_samples': wifiSamples.map((s) => s.toJson()).toList(),
+    if (bleRssi != null) 'ble_rssi': bleRssi,
+    if (bleBeaconId != null && bleBeaconId!.isNotEmpty)
+      'ble_beacon_id': bleBeaconId,
     'limitation_note': limitationNote,
   };
 
@@ -842,6 +910,7 @@ class IndoorProbePayload {
         gpsAccuracyM: json['gps_accuracy_m'] == null
             ? null
             : _double(json['gps_accuracy_m']),
+        isMockLocation: json['is_mock_location'] == true,
         pressureHpa: json['pressure_hpa'] == null
             ? null
             : _double(json['pressure_hpa']),
@@ -853,6 +922,8 @@ class IndoorProbePayload {
         wifiSamples: (json['wifi_samples'] as List? ?? const [])
             .map((e) => WifiSignalSample.fromJson(_map(e)))
             .toList(),
+        bleRssi: json['ble_rssi'] == null ? null : _int(json['ble_rssi']),
+        bleBeaconId: json['ble_beacon_id']?.toString(),
         limitationNote: _str(json['limitation_note']),
       );
 }
@@ -937,6 +1008,13 @@ class ClassSession {
     this.presentCount = 0,
     this.absentCount = 0,
     this.enrolledCount = 0,
+    this.anchorLat,
+    this.anchorLon,
+    this.anchorAccuracyM,
+    this.zoneSize,
+    this.zoneRadiusM,
+    this.anchorUpdatedAt,
+    this.bleBeaconId,
   });
 
   final String id;
@@ -955,8 +1033,17 @@ class ClassSession {
   final int presentCount;
   final int absentCount;
   final int enrolledCount;
+  final double? anchorLat;
+  final double? anchorLon;
+  final double? anchorAccuracyM;
+  final ZoneSize? zoneSize;
+  final double? zoneRadiusM;
+  final DateTime? anchorUpdatedAt;
+  final String? bleBeaconId;
 
   bool get isOpen => status.toLowerCase() == 'open';
+  bool get isZoneSession =>
+      zoneSize != null || (anchorLat != null && anchorLon != null);
 
   factory ClassSession.fromJson(Map<String, dynamic> json) {
     final course = _map(json['courses']);
@@ -977,6 +1064,19 @@ class ClassSession {
       presentCount: _int(json['present_count']),
       absentCount: _int(json['absent_count']),
       enrolledCount: _int(json['enrolled_count']),
+      anchorLat: json['anchor_lat'] == null ? null : _double(json['anchor_lat']),
+      anchorLon: json['anchor_lon'] == null ? null : _double(json['anchor_lon']),
+      anchorAccuracyM: json['anchor_accuracy_m'] == null
+          ? null
+          : _double(json['anchor_accuracy_m']),
+      zoneSize: json['zone_size'] == null
+          ? null
+          : ZoneSize.parse(json['zone_size']?.toString()),
+      zoneRadiusM: json['zone_radius_m'] == null
+          ? null
+          : _double(json['zone_radius_m']),
+      anchorUpdatedAt: _date(json['anchor_updated_at']),
+      bleBeaconId: json['ble_beacon_id']?.toString(),
     );
   }
 }
@@ -1573,17 +1673,23 @@ class StudentSessionStatus {
     required this.sessionId,
     required this.startsAt,
     required this.status,
+    this.method = '',
+    this.appealReason,
   });
 
   final String sessionId;
   final DateTime startsAt;
   final AttendanceStatus? status;
+  final String method;
+  final String? appealReason;
 
   factory StudentSessionStatus.fromJson(Map<String, dynamic> json) =>
       StudentSessionStatus(
         sessionId: _str(json['session_id']),
         startsAt: _date(json['starts_at']) ?? DateTime.now(),
         status: AttendanceStatus.parse(_str(json['status'])),
+        method: _str(json['method']),
+        appealReason: json['appeal_reason']?.toString(),
       );
 }
 
@@ -1607,6 +1713,25 @@ class CourseAttendanceSummary {
   final List<StudentSessionStatus> sessions;
 
   bool get atRisk => totalSessions > 0 && percentage < threshold;
+  bool get examEligible => totalSessions == 0 || percentage >= threshold;
+
+  /// How many upcoming classes the student can miss while staying >= threshold%.
+  int get safeMissesRemaining {
+    if (threshold <= 0) return 0;
+    if (totalSessions == 0) return 0;
+    // presentCount / (totalSessions + m) >= threshold / 100
+    final maxTotal = (presentCount * 100) ~/ threshold;
+    return math.max(0, maxTotal - totalSessions);
+  }
+
+  /// How many consecutive classes must be attended to reach >= threshold%.
+  int get classesNeededForEligibility {
+    if (examEligible || threshold >= 100) return 0;
+    // (present + n) / (total + n) >= threshold / 100
+    final num = threshold * totalSessions - 100 * presentCount;
+    final den = 100 - threshold;
+    return math.max(0, (num + den - 1) ~/ den);
+  }
 
   factory CourseAttendanceSummary.fromJson(Map<String, dynamic> json) {
     return CourseAttendanceSummary(
@@ -1666,5 +1791,12 @@ extension SessionCopy on ClassSession {
     presentCount: presentCount,
     absentCount: absentCount,
     enrolledCount: enrolledCount,
+    anchorLat: anchorLat,
+    anchorLon: anchorLon,
+    anchorAccuracyM: anchorAccuracyM,
+    zoneSize: zoneSize,
+    zoneRadiusM: zoneRadiusM,
+    anchorUpdatedAt: anchorUpdatedAt,
+    bleBeaconId: bleBeaconId,
   );
 }

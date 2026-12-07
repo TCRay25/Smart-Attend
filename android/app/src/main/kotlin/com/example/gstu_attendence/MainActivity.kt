@@ -2,6 +2,15 @@ package com.example.gstu_attendence
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.AdvertiseCallback
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.BluetoothLeAdvertiser
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult as BleScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
@@ -19,6 +28,8 @@ import android.net.wifi.rtt.WifiRttManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelUuid
+import java.util.UUID
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -29,10 +40,14 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "gstu.smart_attendance/indoor_location"
         private const val PERMISSION_REQUEST_CODE = 4207
+        private val SMART_ATTEND_BLE_UUID: UUID =
+            UUID.fromString("0000A77E-0000-1000-8000-00805F9B34FB")
     }
 
     private var pendingPermissionResult: MethodChannel.Result? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var bleAdvertiser: BluetoothLeAdvertiser? = null
+    private var bleAdvertiseCallback: AdvertiseCallback? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -43,9 +58,173 @@ class MainActivity : FlutterActivity() {
                     "requestPermissions" -> requestIndoorPermissions(result)
                     "probeIndoorLocation" -> runIndoorProbe(result)
                     "isGoogleMapsConfigured" -> result.success(hasGoogleMapsKey())
+                    "startBleBeacon" -> {
+                        val beaconId = call.argument<String>("beacon_id") ?: ""
+                        startBleBeacon(beaconId, result)
+                    }
+                    "stopBleBeacon" -> {
+                        stopBleBeacon()
+                        result.success(true)
+                    }
+                    "scanTeacherBeacon" -> {
+                        val beaconId = call.argument<String>("beacon_id") ?: ""
+                        scanTeacherBeacon(beaconId, result)
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onDestroy() {
+        stopBleBeacon()
+        super.onDestroy()
+    }
+
+    private fun hasBleAdvertisePermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.BLUETOOTH_ADVERTISE
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun hasBleScanPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.BLUETOOTH_SCAN
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            hasFineLocationPermission()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startBleBeacon(beaconId: String, result: MethodChannel.Result) {
+        if (!hasBleAdvertisePermission()) {
+            result.success(mapOf("active" to false, "reason" to "BLE advertise permission not granted"))
+            return
+        }
+        try {
+            val btManager = applicationContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = btManager?.adapter
+            val advertiser = adapter?.bluetoothLeAdvertiser
+            if (adapter == null || !adapter.isEnabled || advertiser == null) {
+                result.success(mapOf("active" to false, "reason" to "Bluetooth LE advertising unavailable or Bluetooth is off"))
+                return
+            }
+            stopBleBeacon()
+            val settings = AdvertiseSettings.Builder()
+                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
+                .setConnectable(false)
+                .build()
+            val serviceBytes = beaconId.take(12).toByteArray(Charsets.UTF_8)
+            val data = AdvertiseData.Builder()
+                .setIncludeDeviceName(false)
+                .addServiceUuid(ParcelUuid(SMART_ATTEND_BLE_UUID))
+                .addServiceData(ParcelUuid(SMART_ATTEND_BLE_UUID), serviceBytes)
+                .build()
+            var replied = false
+            val cb = object : AdvertiseCallback() {
+                override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+                    if (!replied) {
+                        replied = true
+                        result.success(mapOf("active" to true, "beacon_id" to beaconId))
+                    }
+                }
+
+                override fun onStartFailure(errorCode: Int) {
+                    if (!replied) {
+                        replied = true
+                        result.success(mapOf("active" to false, "reason" to "BLE advertise failed (code $errorCode)"))
+                    }
+                }
+            }
+            bleAdvertiser = advertiser
+            bleAdvertiseCallback = cb
+            advertiser.startAdvertising(settings, data, cb)
+            mainHandler.postDelayed({
+                if (!replied) {
+                    replied = true
+                    result.success(mapOf("active" to true, "beacon_id" to beaconId))
+                }
+            }, 1000)
+        } catch (e: Exception) {
+            result.success(mapOf("active" to false, "reason" to (e.message ?: "BLE error")))
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopBleBeacon() {
+        try {
+            val cb = bleAdvertiseCallback
+            if (cb != null && hasBleAdvertisePermission()) {
+                bleAdvertiser?.stopAdvertising(cb)
+            }
+        } catch (_: Exception) {
+        } finally {
+            bleAdvertiseCallback = null
+            bleAdvertiser = null
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun scanTeacherBeacon(expectedBeaconId: String, result: MethodChannel.Result) {
+        if (!hasBleScanPermission()) {
+            result.success(null)
+            return
+        }
+        try {
+            val btManager = applicationContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = btManager?.adapter
+            val scanner = adapter?.bluetoothLeScanner
+            if (adapter == null || !adapter.isEnabled || scanner == null) {
+                result.success(null)
+                return
+            }
+            var bestRssi: Int? = null
+            var matchedId = expectedBeaconId
+            var completed = false
+            val filter = ScanFilter.Builder()
+                .setServiceUuid(ParcelUuid(SMART_ATTEND_BLE_UUID))
+                .build()
+            val settings = ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .build()
+            val callback = object : ScanCallback() {
+                override fun onScanResult(callbackType: Int, scanResult: BleScanResult) {
+                    val data = scanResult.scanRecord?.getServiceData(ParcelUuid(SMART_ATTEND_BLE_UUID))
+                    val foundId = data?.toString(Charsets.UTF_8).orEmpty()
+                    if (expectedBeaconId.isEmpty() || foundId == expectedBeaconId.take(12)) {
+                        val rssi = scanResult.rssi
+                        if (bestRssi == null || rssi > bestRssi!!) {
+                            bestRssi = rssi
+                            if (foundId.isNotEmpty()) matchedId = foundId
+                        }
+                    }
+                }
+            }
+            scanner.startScan(listOf(filter), settings, callback)
+            mainHandler.postDelayed({
+                if (!completed) {
+                    completed = true
+                    try {
+                        scanner.stopScan(callback)
+                    } catch (_: Exception) {}
+                    if (bestRssi != null) {
+                        result.success(mapOf("ble_rssi" to bestRssi!!, "ble_beacon_id" to matchedId))
+                    } else {
+                        result.success(null)
+                    }
+                }
+            }, 1400)
+        } catch (_: Exception) {
+            result.success(null)
+        }
     }
 
     private fun hasGoogleMapsKey(): Boolean {
@@ -73,6 +252,10 @@ class MainActivity : FlutterActivity() {
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             list.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            list.add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            list.add(Manifest.permission.BLUETOOTH_SCAN)
         }
         return list.toTypedArray()
     }
@@ -366,9 +549,16 @@ class MainActivity : FlutterActivity() {
             "limitation_note" to notes.joinToString("; ")
         )
         if (location != null) {
+            val isMock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                location.isMock
+            } else {
+                @Suppress("DEPRECATION")
+                location.isFromMockProvider
+            }
             payload["latitude"] = location.latitude
             payload["longitude"] = location.longitude
             payload["gps_accuracy_m"] = location.accuracy.toDouble()
+            payload["is_mock_location"] = isMock
         }
         if (pressureHpa != null) {
             payload["pressure_hpa"] = pressureHpa

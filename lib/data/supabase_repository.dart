@@ -390,6 +390,73 @@ class SupabaseRepository implements AppRepository {
   }
 
   @override
+  Future<ClassSession> startZoneSession({
+    required String courseId,
+    required ZoneSize zoneSize,
+    required Map<String, dynamic> anchor,
+    String? roomId,
+    DateTime? startsAt,
+    DateTime? endsAt,
+  }) async {
+    try {
+      final result = await _client.rpc(
+        'start_zone_session',
+        params: {
+          'p_course_id': courseId,
+          'p_zone_size': zoneSize.value,
+          'p_anchor': anchor,
+          if (roomId != null) 'p_room_id': roomId,
+          if (startsAt != null) 'p_starts_at': startsAt.toUtc().toIso8601String(),
+          if (endsAt != null) 'p_ends_at': endsAt.toUtc().toIso8601String(),
+        },
+      );
+      return ClassSession.fromJson(_map(result));
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<DateTime> refreshSessionAnchor({
+    required String sessionId,
+    required Map<String, dynamic> anchor,
+  }) async {
+    try {
+      final result = await _client.rpc(
+        'refresh_session_anchor',
+        params: {
+          'p_session_id': sessionId,
+          'p_anchor': anchor,
+        },
+      );
+      final map = _map(result);
+      final raw = map['anchor_updated_at']?.toString();
+      return (raw != null ? DateTime.tryParse(raw)?.toLocal() : null) ??
+          DateTime.now();
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<void> submitAttendanceAppeal({
+    required String sessionId,
+    required String reason,
+  }) async {
+    try {
+      await _client.rpc(
+        'submit_attendance_appeal',
+        params: {
+          'p_session_id': sessionId,
+          'p_reason': reason,
+        },
+      );
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
   Future<LiveRoster> roomPreviewRoster(String courseId, String roomId) async {
     try {
       final existing = await openSession(courseId);
@@ -515,6 +582,32 @@ class SupabaseRepository implements AppRepository {
         params: {'p_session_id': sessionId},
       );
       return ClassSession.fromJson(_map(result));
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<PresentResult> submitRawPresenceProbe({
+    required Map<String, dynamic> rawPayload,
+    required String payloadSignature,
+    String? integrityToken,
+  }) async {
+    try {
+      final response = await _client.functions.invoke(
+        'submit-presence',
+        body: {
+          'payload': rawPayload,
+          'signature': payloadSignature,
+          if (integrityToken != null && integrityToken.isNotEmpty)
+            'integrity_token': integrityToken,
+        },
+      );
+      final data = _map(response.data);
+      if (data['error'] != null) {
+        throw AppException(data['error'].toString());
+      }
+      return PresentResult.fromJson(data);
     } catch (error) {
       throw _wrap(error);
     }

@@ -58,6 +58,22 @@ abstract class AppRepository {
     DateTime? startsAt,
     DateTime? endsAt,
   });
+  Future<ClassSession> startZoneSession({
+    required String courseId,
+    required ZoneSize zoneSize,
+    required Map<String, dynamic> anchor,
+    String? roomId,
+    DateTime? startsAt,
+    DateTime? endsAt,
+  });
+  Future<DateTime> refreshSessionAnchor({
+    required String sessionId,
+    required Map<String, dynamic> anchor,
+  });
+  Future<void> submitAttendanceAppeal({
+    required String sessionId,
+    required String reason,
+  });
   Future<LiveRoster> roomPreviewRoster(String courseId, String roomId);
   Future<LiveRoster> liveRoster(String sessionId);
   Future<void> manualMark({
@@ -79,6 +95,12 @@ abstract class AppRepository {
   Future<AttendanceSheet> attendanceSheet(String courseId);
 
   Future<OpenSession?> openSession(String courseId);
+  Future<PresentResult> submitRawPresenceProbe({
+    required Map<String, dynamic> rawPayload,
+    required String payloadSignature,
+    String? integrityToken,
+  });
+
   Future<PresentResult> submitRoomPresenceProbe({
     required String sessionId,
     required String roomId,

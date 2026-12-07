@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/app_exception.dart';
+import '../core/canonical_json.dart';
 import '../core/csv_parser.dart';
 import '../core/indoor_locator.dart';
 import '../core/localization.dart';
@@ -216,31 +217,37 @@ class AppState extends ChangeNotifier {
     required IndoorEvaluationResult evaluation,
   }) async {
     final roomId = targetRoom?.id ?? session.roomId ?? '';
-    final clientRequestId = _uuid.v4();
-    final signature = await identity.sign('${session.id}:$roomId:$clientRequestId');
+    final nonce = _uuid.v4();
+    final timestampMs = DateTime.now().millisecondsSinceEpoch;
+    final rawPayload = <String, dynamic>{
+      'session_id': session.id,
+      'room_id': roomId,
+      'timestamp_ms': timestampMs,
+      'nonce': nonce,
+      if (probe.latitude != null) 'latitude': probe.latitude,
+      if (probe.longitude != null) 'longitude': probe.longitude,
+      if (probe.gpsAccuracyM != null) 'gps_accuracy_m': probe.gpsAccuracyM,
+      'is_mock_location': probe.isMockLocation,
+      'wifi_samples': probe.wifiSamples.map((s) => s.toJson()).toList(),
+      if (probe.bleRssi != null) 'ble_rssi': probe.bleRssi,
+      if (probe.bleBeaconId != null && probe.bleBeaconId!.isNotEmpty)
+        'ble_beacon_id': probe.bleBeaconId,
+    };
+    final canonical = canonicalJsonEncode(rawPayload);
+    final signature = await identity.sign(canonical);
+    final payloadHash = sha256.convert(utf8.encode(canonical)).toString();
+    final integrityToken = await integrity.token(payloadHash);
     try {
-      final result = await repository.submitRoomPresenceProbe(
-        sessionId: session.id,
-        roomId: roomId,
-        presenceState: evaluation.presenceState,
-        positioningMethod: evaluation.positioningMethod,
-        confidenceScore: evaluation.confidenceScore,
-        computedXM: evaluation.computedXM,
-        computedYM: evaluation.computedYM,
-        distanceFromRoomM: evaluation.distanceFromRoomM,
-        signalSummary: {
-          ...evaluation.signalSummary,
-          'explanation': evaluation.explanation,
-          'probe': probe.toJson(),
-        },
-        deviceSignature: signature,
-        clientRequestId: clientRequestId,
+      final result = await repository.submitRawPresenceProbe(
+        rawPayload: rawPayload,
+        payloadSignature: signature,
+        integrityToken: integrityToken,
       );
       return result;
     } on AppException catch (error) {
       if (_shouldQueue(error)) {
         await _queueProof(
-          clientRequestId: clientRequestId,
+          clientRequestId: nonce,
           sessionId: session.id,
           roomId: roomId,
           evaluation: evaluation,
@@ -256,7 +263,7 @@ class AppState extends ChangeNotifier {
       rethrow;
     } catch (_) {
       await _queueProof(
-        clientRequestId: clientRequestId,
+        clientRequestId: nonce,
         sessionId: session.id,
         roomId: roomId,
         evaluation: evaluation,
