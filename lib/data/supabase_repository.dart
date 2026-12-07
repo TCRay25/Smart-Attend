@@ -405,7 +405,7 @@ class SupabaseRepository implements AppRepository {
           'p_course_id': courseId,
           'p_zone_size': zoneSize.value,
           'p_anchor': anchor,
-          if (roomId != null) 'p_room_id': roomId,
+          'p_room_id': ?roomId,
           if (startsAt != null) 'p_starts_at': startsAt.toUtc().toIso8601String(),
           if (endsAt != null) 'p_ends_at': endsAt.toUtc().toIso8601String(),
         },

@@ -45,6 +45,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   double? _anchorLat;
   double? _anchorLon;
   int _anchorWifiCount = 0;
+  dynamic _positioning;
 
   /// Student IDs currently confirmed Present when finalizing a live room session.
   final Set<String> _confirmedPresentIds = {};
@@ -59,10 +60,16 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _positioning = context.read<AppState>().indoorPositioning;
+  }
+
+  @override
   void dispose() {
     _pollTimer?.cancel();
     _anchorRefreshTimer?.cancel();
-    context.read<AppState>().indoorPositioning.stopBleBeacon();
+    _positioning?.stopBleBeacon();
     super.dispose();
   }
 

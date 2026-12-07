@@ -208,6 +208,8 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     );
   }
 
+  // Preserved legacy room picker (no longer required in teacher-location zone flow).
+  // ignore: unused_element
   Future<Room?> _pickRoomSheet({
     required Course course,
     required List<Room> rooms,

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gstu_attendence/core/canonical_json.dart';
 import 'package:gstu_attendence/core/csv_parser.dart';
 import 'package:gstu_attendence/data/demo_repository.dart';
 import 'package:gstu_attendence/models/domain.dart';
@@ -18,6 +19,9 @@ void main() {
     expect(AttendanceStatus.values, [
       AttendanceStatus.present,
       AttendanceStatus.absent,
+      AttendanceStatus.late,
+      AttendanceStatus.excused,
+      AttendanceStatus.underReview,
     ]);
 
     final admin = await repository.login(
@@ -384,5 +388,219 @@ void main() {
     final s2 = roster.entries.firstWhere((e) => e.studentCode == '2021002');
     expect(s1.status, AttendanceStatus.present);
     expect(s2.status, isNull);
+  });
+
+  test('Phase 2 raw presence probe enforces HMAC, nonce, timestamp, GPS, mock flag, and room', () async {
+    await repository.login(
+      identifier: 'teacher@smartattend.edu',
+      password: 'teacher123',
+    );
+    final course = (await repository.myCourses()).firstWhere(
+      (item) => item.id == 'course-1',
+    );
+    final session = await repository.startSession(course.id, roomId: 'room-301');
+
+    await repository.login(identifier: '2021001', password: 'student123');
+    String signPayload(Map<String, dynamic> p) => Hmac(
+      sha256,
+      utf8.encode('demo-secret-2021001'),
+    ).convert(utf8.encode(canonicalJsonEncode(p))).toString();
+
+    final basePayload = <String, dynamic>{
+      'session_id': session.id,
+      'room_id': 'room-301',
+      'timestamp_ms': DateTime.now().millisecondsSinceEpoch,
+      'nonce': 'nonce-phase2-0001',
+      'latitude': 23.0183,
+      'longitude': 89.8324,
+      'gps_accuracy_m': 10.0,
+      'is_mock_location': false,
+      'wifi_samples': const [],
+    };
+
+    // Forged signature rejected
+    await expectLater(
+      repository.submitRawPresenceProbe(
+        rawPayload: basePayload,
+        payloadSignature: 'deadbeef',
+      ),
+      throwsA(isA<Exception>()),
+    );
+
+    // Mock location rejected
+    final mockPayload = {...basePayload, 'nonce': 'nonce-phase2-0002', 'is_mock_location': true};
+    await expectLater(
+      repository.submitRawPresenceProbe(
+        rawPayload: mockPayload,
+        payloadSignature: signPayload(mockPayload),
+      ),
+      throwsA(isA<Exception>()),
+    );
+
+    // Missing GPS rejected
+    final noGpsPayload = Map<String, dynamic>.from(basePayload)
+      ..remove('latitude')
+      ..['nonce'] = 'nonce-phase2-0003';
+    await expectLater(
+      repository.submitRawPresenceProbe(
+        rawPayload: noGpsPayload,
+        payloadSignature: signPayload(noGpsPayload),
+      ),
+      throwsA(isA<Exception>()),
+    );
+
+    // Stale timestamp (>30s) rejected
+    final stalePayload = {
+      ...basePayload,
+      'nonce': 'nonce-phase2-0004',
+      'timestamp_ms': DateTime.now().millisecondsSinceEpoch - 60000,
+    };
+    await expectLater(
+      repository.submitRawPresenceProbe(
+        rawPayload: stalePayload,
+        payloadSignature: signPayload(stalePayload),
+      ),
+      throwsA(isA<Exception>()),
+    );
+
+    // Wrong room rejected
+    final wrongRoomPayload = {
+      ...basePayload,
+      'nonce': 'nonce-phase2-0005',
+      'room_id': 'room-302',
+    };
+    await expectLater(
+      repository.submitRawPresenceProbe(
+        rawPayload: wrongRoomPayload,
+        payloadSignature: signPayload(wrongRoomPayload),
+      ),
+      throwsA(isA<Exception>()),
+    );
+
+    // Valid raw probe accepted, then replayed nonce rejected
+    final validRes = await repository.submitRawPresenceProbe(
+      rawPayload: basePayload,
+      payloadSignature: signPayload(basePayload),
+    );
+    expect(validRes.presenceState, isNotNull);
+
+    await expectLater(
+      repository.submitRawPresenceProbe(
+        rawPayload: basePayload,
+        payloadSignature: signPayload(basePayload),
+      ),
+      throwsA(isA<Exception>()),
+    );
+  });
+
+  test('teacher-location zone session: start without room, refresh anchor, verify GPS+Wi-Fi+BLE probe, and student appeal', () async {
+    await repository.login(
+      identifier: 'teacher@smartattend.edu',
+      password: 'teacher123',
+    );
+    final courses = await repository.myCourses();
+    final course = courses.first;
+
+    final zoneSession = await repository.startZoneSession(
+      courseId: course.id,
+      zoneSize: ZoneSize.medium,
+      anchor: {
+        'latitude': 23.0225,
+        'longitude': 89.8266,
+        'gps_accuracy_m': 8.0,
+        'wifi_samples': [
+          {'bssid': 'aa:bb:cc:dd:ee:01', 'rssi': -52},
+          {'bssid': 'aa:bb:cc:dd:ee:02', 'rssi': -61},
+        ],
+      },
+    );
+    expect(zoneSession.isOpen, isTrue);
+    expect(zoneSession.isZoneSession, isTrue);
+    expect(zoneSession.roomId, isNull);
+    expect(zoneSession.zoneSize, ZoneSize.medium);
+    expect(zoneSession.zoneRadiusM, 22.0);
+    expect(zoneSession.bleBeaconId, isNotEmpty);
+
+    final refreshedAt = await repository.refreshSessionAnchor(
+      sessionId: zoneSession.id,
+      anchor: {
+        'latitude': 23.02251,
+        'longitude': 89.82661,
+        'gps_accuracy_m': 7.5,
+        'wifi_samples': [
+          {'bssid': 'aa:bb:cc:dd:ee:01', 'rssi': -50},
+          {'bssid': 'aa:bb:cc:dd:ee:02', 'rssi': -60},
+        ],
+      },
+    );
+    expect(refreshedAt, isNotNull);
+
+    // Student submits raw GPS + Wi-Fi + BLE RSSI inside teacher zone
+    await repository.login(identifier: '2021001', password: 'student123');
+    const secret = 'demo-secret-2021001';
+
+    String sign(Map<String, dynamic> p) => Hmac(
+      sha256,
+      utf8.encode(secret),
+    ).convert(utf8.encode(canonicalJsonEncode(p))).toString();
+
+    final insidePayload = <String, dynamic>{
+      'session_id': zoneSession.id,
+      'room_id': '',
+      'timestamp_ms': DateTime.now().millisecondsSinceEpoch,
+      'nonce': 'nonce-zone-inside-01',
+      'latitude': 23.02252,
+      'longitude': 89.82662,
+      'gps_accuracy_m': 9.0,
+      'is_mock_location': false,
+      'wifi_samples': [
+        {'bssid': 'aa:bb:cc:dd:ee:01', 'rssi': -53},
+        {'bssid': 'aa:bb:cc:dd:ee:02', 'rssi': -63},
+      ],
+      'ble_rssi': -64,
+      'ble_beacon_id': zoneSession.bleBeaconId,
+    };
+
+    final insideRes = await repository.submitRawPresenceProbe(
+      rawPayload: insidePayload,
+      payloadSignature: sign(insidePayload),
+    );
+    expect(insideRes.presenceState, DevicePresenceState.detected);
+    expect(insideRes.status, AttendanceStatus.present);
+    expect(insideRes.positioningMethod, 'zone_fusion');
+
+    // Far-away student probe is rejected as undetected
+    final farPayload = <String, dynamic>{
+      ...insidePayload,
+      'nonce': 'nonce-zone-far-02',
+      'latitude': 23.0500,
+      'longitude': 89.8600,
+      'wifi_samples': const [],
+      'ble_rssi': null,
+    };
+    final farRes = await repository.submitRawPresenceProbe(
+      rawPayload: farPayload,
+      payloadSignature: sign(farPayload),
+    );
+    expect(farRes.presenceState, DevicePresenceState.undetected);
+
+    // Student appeal on an absent historical session moves it to underReview
+    final beforeSummary = await repository.studentCourseSummary(course.id);
+    expect(beforeSummary.safeMissesRemaining, greaterThanOrEqualTo(0));
+    final absentSessions = beforeSummary.sessions
+        .where((s) => s.status == AttendanceStatus.absent)
+        .toList();
+    if (absentSessions.isNotEmpty) {
+      await repository.submitAttendanceAppeal(
+        sessionId: absentSessions.first.sessionId,
+        reason: 'Medical appointment with certificate',
+      );
+      final afterSummary = await repository.studentCourseSummary(course.id);
+      final appealed = afterSummary.sessions.firstWhere(
+        (s) => s.sessionId == absentSessions.first.sessionId,
+      );
+      expect(appealed.status, AttendanceStatus.underReview);
+      expect(appealed.appealReason, contains('Medical'));
+    }
   });
 }

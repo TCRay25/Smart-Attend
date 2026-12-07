@@ -164,7 +164,7 @@ void main() {
     }
 
     expect(find.textContaining('Room 301'), findsWidgets);
-    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.drag(find.byType(ListView), const Offset(0, -340));
     await tester.pump();
     expect(find.text('Attendance Window'), findsOneWidget);
     expect(find.text('Activate Attendance'), findsOneWidget);
