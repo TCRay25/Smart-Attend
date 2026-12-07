@@ -1,18 +1,100 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/formatters.dart';
 import '../../core/localization.dart';
 import '../../core/theme.dart';
 import '../../models/domain.dart';
 import '../../services/app_state.dart';
 import '../auth/login_screen.dart';
+import '../student/student_attendance_screen.dart';
 import 'offline_queue_screen.dart';
 import 'widgets.dart';
 
-class ProfileBody extends StatelessWidget {
+class ProfileBody extends StatefulWidget {
   const ProfileBody({super.key, this.showAppBar = false});
 
   final bool showAppBar;
+
+  @override
+  State<ProfileBody> createState() => _ProfileBodyState();
+}
+
+class _ProfileBodyState extends State<ProfileBody> {
+  bool _loadingRoleSummary = false;
+  List<CourseAttendanceSummary> _studentSummaries = const [];
+  int _teacherCourseCount = 0;
+  int _teacherMonthSessionCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadRoleSummary());
+  }
+
+  Future<void> _loadRoleSummary() async {
+    final app = context.read<AppState>();
+    final user = app.user;
+    if (user == null || user.isAdmin) return;
+
+    setState(() => _loadingRoleSummary = true);
+    try {
+      final repo = app.repository;
+      if (user.isStudent) {
+        final courses = await repo.myCourses();
+        final summaries = <CourseAttendanceSummary>[];
+        for (final c in courses) {
+          try {
+            summaries.add(await repo.studentCourseSummary(c.id));
+          } catch (_) {
+            // Skip failed individual course summary.
+          }
+        }
+        if (!mounted) return;
+        setState(() {
+          _studentSummaries = summaries;
+          _loadingRoleSummary = false;
+        });
+      } else if (user.isTeacher) {
+        final courses = await repo.myCourses();
+        final now = DateTime.now();
+        var monthSessions = 0;
+        for (final c in courses) {
+          try {
+            final sessions = await repo.courseSessions(c.id);
+            monthSessions += sessions
+                .where(
+                  (s) =>
+                      s.startsAt.year == now.year &&
+                      s.startsAt.month == now.month,
+                )
+                .length;
+          } catch (_) {
+            // Ignore per-course session fetch failure.
+          }
+        }
+        if (!mounted) return;
+        setState(() {
+          _teacherCourseCount = courses.length;
+          _teacherMonthSessionCount = monthSessions;
+          _loadingRoleSummary = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingRoleSummary = false);
+    }
+  }
+
+  Future<void> _refresh() async {
+    final app = context.read<AppState>();
+    await app.refreshUser();
+    if (app.user?.isStudent == true) {
+      await app.ensureDeviceBinding();
+      await app.refreshCapabilitiesSilently();
+    }
+    await _loadRoleSummary();
+  }
 
   Future<void> _openEditProfile(BuildContext context, AppUser user) async {
     final saved = await showModalBottomSheet<bool>(
@@ -22,9 +104,76 @@ class ProfileBody extends StatelessWidget {
       builder: (_) => _EditProfileSheet(user: user),
     );
     if (saved == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profile updated.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Profile updated.')));
+    }
+  }
+
+  Future<void> _confirmLogout(BuildContext context, AppLanguage lang) async {
+    final app = context.read<AppState>();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(L10n.t('logout_confirm_title', lang)),
+        content: Text(L10n.t('logout_confirm_body', lang)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(L10n.t('cancel', lang)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: context.tokens.absent,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(L10n.t('logout', lang)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    await app.logout();
+    if (!context.mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (_) => false,
+    );
+  }
+
+  String _fmtNum(String raw, AppLanguage lang) =>
+      lang == AppLanguage.bn ? Fmt.banglaDigits(raw) : raw;
+
+  bool _isRealEmail(String email) {
+    final trimmed = email.trim().toLowerCase();
+    return trimmed.isNotEmpty && !trimmed.endsWith('.internal');
+  }
+
+  ({String label, Color color, Color bg}) _statusChipStyle(
+    AccountStatus status,
+    AppLanguage lang,
+  ) {
+    switch (status) {
+      case AccountStatus.active:
+        return (
+          label: L10n.t('status_approved', lang),
+          color: AppColors.statusApproved,
+          bg: AppColors.statusApprovedSoft,
+        );
+      case AccountStatus.pending:
+        return (
+          label: L10n.t('status_pending', lang),
+          color: AppColors.statusPending,
+          bg: AppColors.statusPendingSoft,
+        );
+      case AccountStatus.suspended:
+      case AccountStatus.rejected:
+        return (
+          label: L10n.t('status_suspended', lang),
+          color: AppColors.statusSuspended,
+          bg: AppColors.statusSuspendedSoft,
+        );
     }
   }
 
@@ -33,314 +182,248 @@ class ProfileBody extends StatelessWidget {
     final app = context.watch<AppState>();
     final language = app.language;
     final user = app.user;
+    final tokens = context.tokens;
 
     if (user == null) {
       return const Center(child: CircularProgressIndicator());
     }
 
     final heroColors = user.isAdmin
-        ? const [AppColors.adminNavyDark, AppColors.adminNavy]
-        : const [AppColors.primaryDark, AppColors.primary];
+        ? tokens.adminHeroGradient
+        : tokens.heroGradient;
+    final statusStyle = _statusChipStyle(user.status, language);
+    final displayId = user.identifier.isNotEmpty
+        ? user.identifier
+        : (user.isAdmin ? user.id : '');
 
-    final content = ListView(
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-      children: [
-        HeroGradientCard(
-          colors: heroColors,
-          child: Column(
-            children: [
-              CircleAvatar(
-                radius: 36,
-                backgroundColor: Colors.white.withValues(alpha: 0.16),
-                child: Text(
-                  _initials(user.fullName),
-                  style: const TextStyle(
+    final infoEntries = <({IconData icon, String label, String value})>[
+      if (user.departmentName.isNotEmpty)
+        (
+          icon: Icons.apartment_rounded,
+          label: L10n.t('department', language),
+          value: user.departmentName,
+        ),
+      if (user.isStudent && user.semesterName.isNotEmpty)
+        (
+          icon: Icons.layers_outlined,
+          label: L10n.t('semester', language),
+          value: user.semesterName,
+        ),
+      if (user.isStudent && user.sessionLabel.isNotEmpty)
+        (
+          icon: Icons.calendar_today_outlined,
+          label: L10n.t('session_label', language),
+          value: user.sessionLabel,
+        ),
+      if (user.isStudent && user.studentId.isNotEmpty)
+        (
+          icon: Icons.badge_outlined,
+          label: L10n.t('student_id', language),
+          value: user.studentId,
+        ),
+      if (user.isTeacher && user.teacherId.isNotEmpty)
+        (
+          icon: Icons.badge_outlined,
+          label: L10n.t('teacher_id', language),
+          value: user.teacherId,
+        ),
+      if (user.isAdmin && displayId.isNotEmpty)
+        (
+          icon: Icons.badge_outlined,
+          label: L10n.t('admin_id', language),
+          value: displayId,
+        ),
+      if (_isRealEmail(user.email))
+        (
+          icon: Icons.mail_outline_rounded,
+          label: L10n.t('email', language),
+          value: user.email,
+        ),
+      if (user.phone.isNotEmpty)
+        (
+          icon: Icons.phone_outlined,
+          label: L10n.t('phone', language),
+          value: user.phone,
+        ),
+    ];
+
+    final content = RefreshIndicator(
+      onRefresh: _refresh,
+      child: ListView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        children: [
+          HeroGradientCard(
+            colors: heroColors,
+            child: Column(
+              children: [
+                Semantics(
+                  label: user.fullName,
+                  child: CircleAvatar(
+                    radius: 34,
+                    backgroundColor: Colors.white.withValues(alpha: 0.18),
+                    child: Text(
+                      Fmt.initials(user.fullName),
+                      style: context.textTheme.headlineSmall?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  user.fullName,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.textTheme.headlineSmall?.copyWith(
                     color: Colors.white,
-                    fontSize: 24,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                user.fullName,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              if (user.fullNameBn.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(
-                  user.fullNameBn,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.85),
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 4),
-              Text(
-                user.email,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.8),
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.28),
-                      ),
-                    ),
-                    child: Text(
-                      L10n.role(user.role).toUpperCase(),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 11,
-                        letterSpacing: 0.9,
+                if (displayId.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  GestureDetector(
+                    onLongPress: () {
+                      Clipboard.setData(ClipboardData(text: displayId));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(L10n.t('id_copied', language))),
+                      );
+                    },
+                    child: SelectableText(
+                      displayId,
+                      style: context.textTheme.bodySmall?.copyWith(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  FilledButton.tonalIcon(
+                ],
+                const SizedBox(height: AppSpacing.md),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    Semantics(
+                      label: L10n.role(user.role),
+                      child: Container(
+                        padding: AppSpacing.pill,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Text(
+                          L10n.role(user.role),
+                          style: context.textTheme.labelMedium?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Semantics(
+                      label: statusStyle.label,
+                      child: Container(
+                        padding: AppSpacing.pill,
+                        decoration: BoxDecoration(
+                          color: statusStyle.bg,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                        child: Text(
+                          statusStyle.label,
+                          style: context.textTheme.labelMedium?.copyWith(
+                            color: statusStyle.color,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                SizedBox(
+                  height: 48,
+                  child: FilledButton.tonalIcon(
                     style: FilledButton.styleFrom(
                       backgroundColor: Colors.white,
                       foregroundColor: user.isAdmin
                           ? AppColors.adminNavyDark
                           : AppColors.primaryDark,
-                      minimumSize: const Size(0, 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.lg,
+                      ),
                     ),
                     onPressed: () => _openEditProfile(context, user),
-                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
                     label: Text(L10n.t('edit_profile', language)),
                   ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        SectionCard(
-          title: L10n.t('profile', language),
-          trailing: TextButton.icon(
-            onPressed: () => _openEditProfile(context, user),
-            icon: const Icon(Icons.edit_outlined, size: 17),
-            label: Text(L10n.t('edit_profile', language)),
-          ),
-          child: Column(
-            children: [
-              _ProfileRow(
-                icon: Icons.verified_user_outlined,
-                label: L10n.t('account_status', language),
-                value: L10n.t('active_status', language),
-                valueColor: AppColors.present,
-              ),
-              if (user.phone.isNotEmpty)
-                _ProfileRow(
-                  icon: Icons.phone_outlined,
-                  label: L10n.t('phone', language),
-                  value: user.phone,
                 ),
-              if (user.isStudent) ...[
-                _ProfileRow(
-                  icon: Icons.badge_outlined,
-                  label: L10n.t('student_id', language),
-                  value: user.studentId.isEmpty ? '—' : user.studentId,
-                ),
-                _ProfileRow(
-                  icon: Icons.apartment_rounded,
-                  label: L10n.t('department', language),
-                  value: user.departmentName.isEmpty ? '—' : user.departmentName,
-                ),
-                _ProfileRow(
-                  icon: Icons.layers_outlined,
-                  label: L10n.t('semester', language),
-                  value: user.semesterName.isEmpty ? '—' : user.semesterName,
-                ),
-                _ProfileRow(
-                  icon: Icons.calendar_today_outlined,
-                  label: L10n.t('session_label', language),
-                  value: user.sessionLabel.isEmpty ? '—' : user.sessionLabel,
-                ),
-              ],
-              if (user.isTeacher) ...[
-                _ProfileRow(
-                  icon: Icons.badge_outlined,
-                  label: L10n.t('teacher_id', language),
-                  value: user.teacherId.isEmpty ? '—' : user.teacherId,
-                ),
-                _ProfileRow(
-                  icon: Icons.apartment_rounded,
-                  label: L10n.t('department', language),
-                  value: user.departmentName.isEmpty ? '—' : user.departmentName,
-                ),
-              ],
-              if (user.isAdmin)
-                const _ProfileRow(
-                  icon: Icons.admin_panel_settings_outlined,
-                  label: 'Role',
-                  value: 'Smart Attend Administrator',
-                ),
-            ],
-          ),
-        ),
-        if (user.isStudent) ...[
-          const SizedBox(height: 14),
-          SectionCard(
-            title: L10n.t('device', language),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (app.deviceBindingState == DeviceBindingState.bound)
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.verified_outlined,
-                        size: 18,
-                        color: AppColors.present,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          L10n.t('phone_registered', language),
-                          style: context.textTheme.bodyMedium?.copyWith(
-                            color: AppColors.present,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                else if (app.deviceBindingState ==
-                    DeviceBindingState.pendingApproval)
-                  InfoBanner(
-                    message: L10n.t('device_pending_banner', language),
-                    icon: Icons.phonelink_lock_rounded,
-                    color: AppColors.unknown,
-                  )
-                else
-                  InfoBanner(
-                    message: L10n.t('device_binding_failed', language),
-                    icon: Icons.phonelink_erase_rounded,
-                    color: AppColors.absent,
-                    action: TextButton(
-                      onPressed: () => app.ensureDeviceBinding(),
-                      child: Text(L10n.t('retry', language)),
-                    ),
-                  ),
-                const Divider(height: 20),
-                Row(
-                  children: [
-                    Icon(
-                      app.isLocationPermissionRevoked
-                          ? Icons.location_off_rounded
-                          : Icons.location_on_outlined,
-                      size: 18,
-                      color: app.isLocationPermissionRevoked
-                          ? AppColors.absent
-                          : AppColors.present,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${L10n.t('location_permission_label', language)}: '
-                        '${app.isLocationPermissionRevoked ? L10n.t('off_label', language) : L10n.t('on_label', language)}',
-                        style: context.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    if (app.isLocationPermissionRevoked)
-                      TextButton(
-                        onPressed: () =>
-                            app.indoorPositioning.openAppPermissionSettings(),
-                        child: Text(L10n.t('open_settings', language)),
-                      ),
-                  ],
-                ),
-                if (app.isLocationPermissionRevoked) ...[
-                  const SizedBox(height: 8),
-                  InfoBanner(
-                    message: L10n.t('location_permission_off', language),
-                    icon: Icons.location_off_rounded,
-                    color: AppColors.absent,
-                    action: TextButton(
-                      onPressed: () =>
-                          app.indoorPositioning.openAppPermissionSettings(),
-                      child: Text(L10n.t('open_settings', language)),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
-          if (app.offlineCount > 0) ...[
-            const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.lg),
+          if (infoEntries.isNotEmpty)
             SectionCard(
-              title: L10n.t('offline_queue', language),
-              subtitle: '${app.offlineCount} probe(s) waiting to sync',
-              child: OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const OfflineQueueScreen(),
+              child: Column(
+                children: [
+                  for (var i = 0; i < infoEntries.length; i++) ...[
+                    if (i > 0)
+                      Divider(height: AppSpacing.lg, color: tokens.border),
+                    _ProfileRow(
+                      icon: infoEntries[i].icon,
+                      label: infoEntries[i].label,
+                      value: infoEntries[i].value,
                     ),
-                  );
-                },
-                icon: const Icon(Icons.cloud_upload_outlined),
-                label: Text(L10n.t('sync_now', language)),
+                  ],
+                ],
               ),
             ),
+          if (user.isStudent) ...[
+            const SizedBox(height: AppSpacing.lg),
+            _buildStudentAttendanceCard(context, language),
+            const SizedBox(height: AppSpacing.lg),
+            _buildStudentDeviceCard(context, app, language),
           ],
+          if (user.isTeacher) ...[
+            const SizedBox(height: AppSpacing.lg),
+            _buildTeacherSummaryCard(context, language),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          SectionCard(
+            title: L10n.t('language', language),
+            child: SegmentedButton<AppLanguage>(
+              segments: const [
+                ButtonSegment(value: AppLanguage.en, label: Text('English')),
+                ButtonSegment(value: AppLanguage.bn, label: Text('বাংলা')),
+              ],
+              selected: {language},
+              onSelectionChanged: (value) => app.setLanguage(value.first),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: tokens.absent,
+              side: BorderSide(color: tokens.absent),
+              minimumSize: const Size(double.infinity, 48),
+              shape: RoundedRectangleBorder(borderRadius: AppRadius.lgAll),
+            ),
+            onPressed: () => _confirmLogout(context, language),
+            icon: const Icon(Icons.logout_rounded),
+            label: Text(L10n.t('logout', language)),
+          ),
+          const SizedBox(height: AppSpacing.lg),
         ],
-        const SizedBox(height: 14),
-        SectionCard(
-          title: L10n.t('language', language),
-          child: SegmentedButton<AppLanguage>(
-            segments: const [
-              ButtonSegment(value: AppLanguage.en, label: Text('English')),
-              ButtonSegment(value: AppLanguage.bn, label: Text('বাংলা')),
-            ],
-            selected: {language},
-            onSelectionChanged: (value) => app.setLanguage(value.first),
-          ),
-        ),
-        const SizedBox(height: 18),
-        FilledButton.tonalIcon(
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.absentSoft,
-            foregroundColor: AppColors.absent,
-          ),
-          onPressed: () async {
-            await app.logout();
-            if (!context.mounted) return;
-            Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(builder: (_) => const LoginScreen()),
-              (_) => false,
-            );
-          },
-          icon: const Icon(Icons.logout_rounded),
-          label: Text(L10n.t('logout', language)),
-        ),
-      ],
+      ),
     );
 
-    if (!showAppBar) return content;
+    if (!widget.showAppBar) return content;
 
     return Scaffold(
       appBar: AppBar(title: Text(L10n.t('profile', language))),
@@ -348,11 +431,421 @@ class ProfileBody extends StatelessWidget {
     );
   }
 
-  String _initials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+'));
-    if (parts.isEmpty || parts.first.isEmpty) return '?';
-    if (parts.length == 1) return parts.first[0].toUpperCase();
-    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  Widget _buildStudentAttendanceCard(BuildContext context, AppLanguage lang) {
+    final tokens = context.tokens;
+    if (_loadingRoleSummary) {
+      return SectionCard(
+        title: L10n.t('overall_attendance', lang),
+        child: Row(
+          children: [
+            Container(
+              width: 68,
+              height: 68,
+              decoration: BoxDecoration(
+                color: tokens.surfaceSubtle,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.lg),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    height: 14,
+                    width: 120,
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSubtle,
+                      borderRadius: AppRadius.smAll,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    height: 12,
+                    width: 180,
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSubtle,
+                      borderRadius: AppRadius.smAll,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final totalSessions = _studentSummaries.fold<int>(
+      0,
+      (sum, s) => sum + s.totalSessions,
+    );
+    final totalPresent = _studentSummaries.fold<int>(
+      0,
+      (sum, s) => sum + s.presentCount,
+    );
+    final overallPct = totalSessions == 0
+        ? 0.0
+        : (totalPresent * 100.0) / totalSessions;
+    final threshold = _studentSummaries.isNotEmpty
+        ? _studentSummaries.first.threshold
+        : 75;
+    final overallColor = overallPct >= threshold
+        ? tokens.present
+        : tokens.unknown;
+    final overallText = _fmtNum('${overallPct.round()}%', lang);
+
+    return SectionCard(
+      title: L10n.t('overall_attendance', lang),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Semantics(
+                label: '${L10n.t('overall_attendance', lang)} $overallText',
+                child: SizedBox(
+                  width: 72,
+                  height: 72,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      SizedBox(
+                        width: 68,
+                        height: 68,
+                        child: CircularProgressIndicator(
+                          value: (overallPct / 100).clamp(0.0, 1.0),
+                          strokeWidth: 7,
+                          backgroundColor: tokens.border,
+                          color: overallColor,
+                          strokeCap: StrokeCap.round,
+                        ),
+                      ),
+                      Text(
+                        overallText,
+                        style: context.textTheme.titleMedium?.copyWith(
+                          color: overallColor,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(
+                child: Text(
+                  '${_fmtNum('$totalPresent', lang)} / ${_fmtNum('$totalSessions', lang)} ${L10n.t('present', lang).toLowerCase()}',
+                  style: context.textTheme.bodyMedium?.copyWith(
+                    color: tokens.muted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_studentSummaries.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.lg),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: _studentSummaries.map((summary) {
+                  final ringColor = summary.percentage >= summary.threshold
+                      ? tokens.present
+                      : tokens.unknown;
+                  final pctLabel = _fmtNum(
+                    '${summary.percentage.round()}%',
+                    lang,
+                  );
+                  return Padding(
+                    padding: const EdgeInsets.only(right: AppSpacing.md),
+                    child: Semantics(
+                      button: true,
+                      label: '${summary.course.code} $pctLabel',
+                      child: InkWell(
+                        borderRadius: AppRadius.lgAll,
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  StudentAttendanceScreen(course: summary.course),
+                            ),
+                          );
+                        },
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 64,
+                            minHeight: 72,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.xs),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 48,
+                                  height: 48,
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      SizedBox(
+                                        width: 46,
+                                        height: 46,
+                                        child: CircularProgressIndicator(
+                                          value: (summary.percentage / 100)
+                                              .clamp(0.0, 1.0),
+                                          strokeWidth: 4.5,
+                                          backgroundColor: tokens.border,
+                                          color: ringColor,
+                                          strokeCap: StrokeCap.round,
+                                        ),
+                                      ),
+                                      Text(
+                                        pctLabel,
+                                        style: context.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: ringColor,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  summary.course.code,
+                                  style: context.textTheme.labelSmall?.copyWith(
+                                    color: tokens.ink,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStudentDeviceCard(
+    BuildContext context,
+    AppState app,
+    AppLanguage lang,
+  ) {
+    final tokens = context.tokens;
+    return SectionCard(
+      title: L10n.t('this_device', lang),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (app.deviceBindingState == DeviceBindingState.bound)
+            Row(
+              children: [
+                Icon(Icons.smartphone_rounded, size: 18, color: tokens.present),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    L10n.t('phone_registered', lang),
+                    style: context.textTheme.bodyMedium?.copyWith(
+                      color: tokens.present,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else if (app.deviceBindingState == DeviceBindingState.pendingApproval)
+            InfoBanner(
+              message: L10n.t('device_pending_banner', lang),
+              icon: Icons.phonelink_lock_rounded,
+              color: tokens.unknown,
+            )
+          else
+            InfoBanner(
+              message: L10n.t('device_binding_failed', lang),
+              icon: Icons.phonelink_erase_rounded,
+              color: tokens.absent,
+              action: TextButton(
+                onPressed: () => app.ensureDeviceBinding(),
+                child: Text(L10n.t('retry', lang)),
+              ),
+            ),
+          Divider(height: AppSpacing.xl, color: tokens.border),
+          Row(
+            children: [
+              Icon(
+                app.isLocationPermissionRevoked
+                    ? Icons.location_off_rounded
+                    : Icons.location_on_outlined,
+                size: 18,
+                color: app.isLocationPermissionRevoked
+                    ? tokens.absent
+                    : tokens.present,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  '${L10n.t('location_permission_label', lang)}: '
+                  '${app.isLocationPermissionRevoked ? L10n.t('off_label', lang) : L10n.t('on_label', lang)}',
+                  style: context.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (app.isLocationPermissionRevoked)
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: () =>
+                      app.indoorPositioning.openAppPermissionSettings(),
+                  child: Text(L10n.t('open_settings', lang)),
+                ),
+            ],
+          ),
+          if (app.offlineCount > 0) ...[
+            Divider(height: AppSpacing.xl, color: tokens.border),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 48),
+              ),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const OfflineQueueScreen()),
+                );
+              },
+              icon: const Icon(Icons.cloud_upload_outlined),
+              label: Text(
+                '${L10n.t('sync_now', lang)} (${_fmtNum('${app.offlineCount}', lang)})',
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTeacherSummaryCard(BuildContext context, AppLanguage lang) {
+    final tokens = context.tokens;
+    if (_loadingRoleSummary) {
+      return SectionCard(
+        title: L10n.t('my_courses', lang),
+        child: Container(
+          height: 36,
+          decoration: BoxDecoration(
+            color: tokens.surfaceSubtle,
+            borderRadius: AppRadius.smAll,
+          ),
+        ),
+      );
+    }
+
+    return SectionCard(
+      title: L10n.t('my_courses', lang),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _fmtNum('$_teacherCourseCount', lang),
+                  style: context.textTheme.headlineSmall?.copyWith(
+                    color: context.colors.primary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  L10n.t('courses_label', lang),
+                  style: context.textTheme.bodySmall?.copyWith(
+                    color: tokens.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _fmtNum('$_teacherMonthSessionCount', lang),
+                  style: context.textTheme.headlineSmall?.copyWith(
+                    color: tokens.present,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  L10n.t('sessions_this_month', lang),
+                  style: context.textTheme.bodySmall?.copyWith(
+                    color: tokens.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileRow extends StatelessWidget {
+  const _ProfileRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, size: 18, color: tokens.muted),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: context.textTheme.labelSmall?.copyWith(
+                    color: tokens.muted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: context.textTheme.bodyMedium?.copyWith(
+                    color: tokens.ink,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -419,9 +912,15 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
   @override
   Widget build(BuildContext context) {
     final language = context.watch<AppState>().language;
+    final tokens = context.tokens;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, 24 + bottomInset),
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.xs,
+        AppSpacing.xl,
+        AppSpacing.xxl + bottomInset,
+      ),
       child: Form(
         key: _formKey,
         child: Column(
@@ -430,16 +929,16 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
           children: [
             Text(
               L10n.t('edit_profile', language),
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              style: context.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w800,
               ),
             ),
-            const SizedBox(height: 4),
-            const Text(
+            const SizedBox(height: AppSpacing.xs),
+            Text(
               'Institutional IDs and role assignments are managed by Admin.',
-              style: TextStyle(color: AppColors.muted, fontSize: 12),
+              style: context.textTheme.bodySmall?.copyWith(color: tokens.muted),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             TextFormField(
               controller: _fullName,
               decoration: InputDecoration(
@@ -449,7 +948,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
               validator: (v) =>
                   v == null || v.trim().isEmpty ? 'Full name is required' : null,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextFormField(
               controller: _fullNameBn,
               decoration: InputDecoration(
@@ -457,7 +956,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                 prefixIcon: const Icon(Icons.translate_rounded),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextFormField(
               controller: _phone,
               keyboardType: TextInputType.phone,
@@ -466,7 +965,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                 prefixIcon: const Icon(Icons.phone_outlined),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextFormField(
               controller: _email,
               keyboardType: TextInputType.emailAddress,
@@ -482,14 +981,14 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
               },
             ),
             if (_error != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               InfoBanner(
                 message: _error!,
                 icon: Icons.error_outline_rounded,
-                color: AppColors.absent,
+                color: tokens.absent,
               ),
             ],
-            const SizedBox(height: 18),
+            const SizedBox(height: AppSpacing.lg),
             FilledButton(
               onPressed: _saving ? null : _save,
               child: _saving
@@ -505,45 +1004,6 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _ProfileRow extends StatelessWidget {
-  const _ProfileRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color? valueColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Icon(icon, size: 19, color: AppColors.muted),
-          const SizedBox(width: 10),
-          Text(label, style: const TextStyle(color: AppColors.muted)),
-          const Spacer(),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: valueColor ?? AppColors.ink,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

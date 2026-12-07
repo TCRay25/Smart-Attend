@@ -110,7 +110,7 @@ void main() {
     expect(find.text('Settings'), findsNothing);
     expect(find.text('Edit Profile'), findsWidgets);
     expect(find.text('Dr. Mahmudur Rahman'), findsWidgets);
-    expect(find.text('T-1001'), findsOneWidget);
+    expect(find.text('T-1001'), findsWidgets);
   });
 
   testWidgets('Student panel has Check in, no Settings, and Edit Profile', (
@@ -139,7 +139,7 @@ void main() {
     expect(find.text('Settings'), findsNothing);
     expect(find.text('Edit Profile'), findsWidgets);
     expect(find.text('Ayesha Siddika'), findsWidgets);
-    expect(find.text('2021001'), findsOneWidget);
+    expect(find.text('2021001'), findsWidgets);
 
     await tester.tap(find.text('Edit Profile').first);
     await tester.pumpAndSettle();

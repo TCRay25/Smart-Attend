@@ -551,5 +551,50 @@ class L10n {
       AppLanguage.en: 'Off',
       AppLanguage.bn: 'বন্ধ',
     },
+    'status_approved': {
+      AppLanguage.en: 'Approved',
+      AppLanguage.bn: 'অনুমোদিত',
+    },
+    'status_pending': {
+      AppLanguage.en: 'Pending',
+      AppLanguage.bn: 'অপেক্ষমাণ',
+    },
+    'status_suspended': {
+      AppLanguage.en: 'Suspended',
+      AppLanguage.bn: 'স্থগিত',
+    },
+    'this_device': {
+      AppLanguage.en: 'This device',
+      AppLanguage.bn: 'এই ডিভাইস',
+    },
+    'overall_attendance': {
+      AppLanguage.en: 'Overall attendance',
+      AppLanguage.bn: 'সামগ্রিক উপস্থিতি',
+    },
+    'sessions_this_month': {
+      AppLanguage.en: 'Sessions this month',
+      AppLanguage.bn: 'এই মাসের সেশন',
+    },
+    'courses_label': {
+      AppLanguage.en: 'Courses',
+      AppLanguage.bn: 'কোর্সসমূহ',
+    },
+    'logout_confirm_title': {
+      AppLanguage.en: 'Sign out?',
+      AppLanguage.bn: 'সাইন আউট করবেন?',
+    },
+    'logout_confirm_body': {
+      AppLanguage.en: 'You will need to sign in again to access Smart Attend.',
+      AppLanguage.bn:
+          'স্মার্ট অ্যাটেন্ড ব্যবহার করতে আপনাকে আবার সাইন ইন করতে হবে।',
+    },
+    'admin_id': {
+      AppLanguage.en: 'Admin ID',
+      AppLanguage.bn: 'অ্যাডমিন আইডি',
+    },
+    'id_copied': {
+      AppLanguage.en: 'ID copied to clipboard',
+      AppLanguage.bn: 'আইডি কপি করা হয়েছে',
+    },
   };
 }

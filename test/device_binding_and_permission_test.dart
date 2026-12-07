@@ -321,6 +321,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Bind this device'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Could not register this phone.'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Could not register this phone.'), findsOneWidget);
   });
 }

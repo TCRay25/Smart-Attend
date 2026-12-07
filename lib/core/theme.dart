@@ -61,6 +61,12 @@ class AppColors {
   static const unknownSoft = Color(0xFFFFF6E6);
   static const calendarPresent = Color(0xFF1E6BFF);
   static const calendarAbsent = Color(0xFFDC2626);
+  static const statusApproved = Color(0xFF0E8A57);
+  static const statusApprovedSoft = Color(0xFFE6F7EF);
+  static const statusPending = Color(0xFFD47B0A);
+  static const statusPendingSoft = Color(0xFFFFF6E6);
+  static const statusSuspended = Color(0xFFD9383A);
+  static const statusSuspendedSoft = Color(0xFFFEEEEE);
 
   // Dark mode base tones
   static const darkSurface = Color(0xFF0A1410);

@@ -14,9 +14,25 @@ class Fmt {
   static String count(int value, String label) => '$value $label';
 
   static String initials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+'));
-    if (parts.isEmpty || parts.first.isEmpty) return '?';
-    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
-    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    String firstChar(String word) =>
+        String.fromCharCode(word.runes.first).toUpperCase();
+    if (parts.length == 1) return firstChar(parts.first);
+    return '${firstChar(parts[0])}${firstChar(parts[1])}';
+  }
+
+  static String banglaDigits(String input) {
+    const en = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+    const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+    var out = input;
+    for (var i = 0; i < 10; i++) {
+      out = out.replaceAll(en[i], bn[i]);
+    }
+    return out;
   }
 }
