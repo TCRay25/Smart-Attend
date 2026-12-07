@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/formatters.dart';
 import '../../core/localization.dart';
+import '../../core/server_clock.dart';
 import '../../core/theme.dart';
 import '../../models/domain.dart';
 import '../../services/app_state.dart';
@@ -19,18 +22,47 @@ class TeacherHomeScreen extends StatefulWidget {
   State<TeacherHomeScreen> createState() => _TeacherHomeScreenState();
 }
 
-class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
+class _TeacherHomeScreenState extends State<TeacherHomeScreen>
+    with WidgetsBindingObserver {
   int _tabIndex = 0;
   late Future<_TeacherDashboardData> _future;
+  Timer? _ongoingTicker;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _future = _load();
+    _startOngoingTicker();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _ongoingTicker?.cancel();
+    super.dispose();
+  }
+
+  void _startOngoingTicker() {
+    _ongoingTicker?.cancel();
+    _ongoingTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _ongoingTicker?.cancel();
+    } else if (state == AppLifecycleState.resumed) {
+      _startOngoingTicker();
+      _refresh();
+    }
   }
 
   Future<_TeacherDashboardData> _load() async {
     final repo = context.read<AppState>().repository;
+    await ServerClock.sync(repo.serverTime);
     final courses = await repo.myCourses();
     final rooms = await repo.rooms();
 
@@ -43,6 +75,12 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           break;
         }
       }
+    }
+
+    if (openSessions.isNotEmpty) {
+      _startOngoingTicker();
+    } else {
+      _ongoingTicker?.cancel();
     }
 
     return _TeacherDashboardData(
@@ -525,6 +563,109 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     );
   }
 
+  String _formatRemaining(DateTime? endsAt) {
+    if (endsAt == null) return '';
+    final diff = endsAt.difference(ServerClock.now());
+    if (diff <= Duration.zero) return '00:00';
+    final totalSecs = diff.inSeconds.clamp(0, 86400);
+    final mins = (totalSecs ~/ 60).toString().padLeft(2, '0');
+    final secs = (totalSecs % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+
+  Widget _buildOngoingClassCard(
+    _TeacherDashboardData data,
+    AppLanguage language,
+  ) {
+    final entry = data.openSessions.entries.first;
+    final session = entry.value;
+    final course = data.courses.firstWhere(
+      (c) => c.id == entry.key,
+      orElse: () => data.courses.first,
+    );
+    final room = _defaultRoomFor(course, data.rooms);
+    final remaining = _formatRemaining(session.endsAt);
+
+    return Card(
+      color: context.tokens.presentSoft,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.lgAll,
+        side: BorderSide(color: context.tokens.present.withValues(alpha: 0.4)),
+      ),
+      child: InkWell(
+        borderRadius: AppRadius.lgAll,
+        onTap: () => _openSessionScreen(
+          course: course,
+          initialSession: session,
+          initialRoom: room,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: context.tokens.present,
+                child: const Icon(
+                  Icons.sensors_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      L10n.t('ongoing_class', language),
+                      style: context.textTheme.labelMedium?.copyWith(
+                        color: context.tokens.present,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${course.code} · ${course.title}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      [
+                        if (room != null) room.displayLabel else course.room,
+                        '${session.presentCount}/${course.studentCount} ${L10n.t('present', language)}',
+                        if (remaining.isNotEmpty)
+                          '${L10n.t('time_remaining', language)}: $remaining',
+                      ].join(' · '),
+                      style: context.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: context.tokens.present,
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                onPressed: () => _openSessionScreen(
+                  course: course,
+                  initialSession: session,
+                  initialRoom: room,
+                ),
+                child: Text(L10n.t('resume_session', language)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHomeTab(
     AppUser? user,
     _TeacherDashboardData data,
@@ -540,6 +681,10 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
       children: [
+        if (data.openSessions.isNotEmpty) ...[
+          _buildOngoingClassCard(data, language),
+          const SizedBox(height: 14),
+        ],
         HeroGradientCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

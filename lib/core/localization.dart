@@ -375,6 +375,14 @@ class L10n {
       AppLanguage.en: 'Session ended',
       AppLanguage.bn: 'সেশন শেষ হয়েছে',
     },
+    'ongoing_class': {
+      AppLanguage.en: 'Ongoing class',
+      AppLanguage.bn: 'চলমান ক্লাস',
+    },
+    'resume_session': {
+      AppLanguage.en: 'Resume session',
+      AppLanguage.bn: 'সেশনে ফিরুন',
+    },
     'extend_5_min': {
       AppLanguage.en: '+5 min',
       AppLanguage.bn: '+৫ মিনিট',

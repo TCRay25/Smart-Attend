@@ -74,6 +74,7 @@ abstract class AppRepository {
     required String sessionId,
     required int extraMinutes,
   });
+  Future<DateTime> serverTime();
   Future<void> submitAttendanceAppeal({
     required String sessionId,
     required String reason,

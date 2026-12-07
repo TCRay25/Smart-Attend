@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/formatters.dart';
 import '../../core/localization.dart';
+import '../../core/server_clock.dart';
 import '../../core/theme.dart';
 import '../../models/domain.dart';
 import '../../services/app_state.dart';
@@ -26,7 +27,8 @@ class TeacherSessionScreen extends StatefulWidget {
   State<TeacherSessionScreen> createState() => _TeacherSessionScreenState();
 }
 
-class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
+class _TeacherSessionScreenState extends State<TeacherSessionScreen>
+    with WidgetsBindingObserver {
   ClassSession? _session;
   Room? _selectedRoom;
   LiveRoster? _roster;
@@ -59,6 +61,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _session = widget.initialSession;
     _selectedRoom = widget.initialRoom;
     WidgetsBinding.instance.addPostFrameCallback((_) => _initialize());
@@ -71,7 +74,39 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _pollTimer?.cancel();
+      _anchorRefreshTimer?.cancel();
+      _countdownTimer?.cancel();
+    } else if (state == AppLifecycleState.resumed) {
+      _handleAppResumed();
+    }
+  }
+
+  Future<void> _handleAppResumed() async {
+    if (!mounted) return;
+    final repo = context.read<AppState>().repository;
+    await ServerClock.sync(repo.serverTime);
+    if (_session != null) {
+      await _loadRoster(silent: true);
+      if (!mounted) return;
+      if (_session?.isOpen == true) {
+        _startCountdownTimer();
+        _ensurePolling();
+        if (_session!.isZoneSession) {
+          _startAnchorRefreshTimer();
+        }
+      }
+    } else if (_selectedRoom != null) {
+      await _loadRoster(silent: true);
+      if (mounted) _ensurePolling();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _anchorRefreshTimer?.cancel();
     _countdownTimer?.cancel();
@@ -86,6 +121,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
     });
     try {
       final repo = context.read<AppState>().repository;
+      await ServerClock.sync(repo.serverTime);
       try {
         final layouts = await repo.zoneLayouts();
         if (layouts.isNotEmpty) {
@@ -142,13 +178,13 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
         _countdownTimer?.cancel();
         return;
       }
-      final diff = endsAt.difference(DateTime.now());
+      final diff = endsAt.difference(ServerClock.now());
       if (diff <= Duration.zero) {
         _countdownTimer?.cancel();
         setState(() => _remaining = Duration.zero);
         if (!_endedNotified) {
           _endedNotified = true;
-          _loadRoster(silent: true);
+          _loadRoster();
         }
       } else {
         setState(() => _remaining = diff);
@@ -361,6 +397,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
     }
     try {
       final repo = context.read<AppState>().repository;
+      await ServerClock.sync(repo.serverTime);
       LiveRoster roster;
       if (_session != null) {
         roster = await repo.liveRoster(_session!.id);
@@ -1078,7 +1115,10 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                     else
                       InfoBanner(
                         message:
-                            'Session locked (${Fmt.dateTime(session.finalizedAt ?? session.closedAt ?? session.startsAt)}). Only Present and Absent are recorded.',
+                            '${L10n.t('session_ended', lang)} · '
+                            '${L10n.t('present', lang)}: ${roster?.presentCount ?? 0}, '
+                            '${L10n.t('absent', lang)}: ${roster?.absentCount ?? 0} '
+                            '(${Fmt.dateTime(session.finalizedAt ?? session.closedAt ?? session.startsAt)})',
                         icon: Icons.lock_outline_rounded,
                         color: AppColors.present,
                       ),

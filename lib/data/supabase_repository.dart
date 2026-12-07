@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_config.dart';
 import '../core/app_exception.dart';
 import '../core/csv_parser.dart';
+import '../core/server_clock.dart';
 import '../models/domain.dart';
 import 'app_repository.dart';
 
@@ -435,6 +436,21 @@ class SupabaseRepository implements AppRepository {
           DateTime.now();
     } catch (error) {
       throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<DateTime> serverTime() async {
+    try {
+      final result = await _client.rpc('server_now');
+      final parsed = DateTime.tryParse(result.toString())?.toLocal();
+      if (parsed != null) {
+        ServerClock.syncWithServerTime(parsed);
+        return parsed;
+      }
+      return ServerClock.now();
+    } catch (_) {
+      return ServerClock.now();
     }
   }
 

@@ -8,6 +8,7 @@ import '../core/app_exception.dart';
 import '../core/canonical_json.dart';
 import '../core/csv_parser.dart';
 import '../core/indoor_locator.dart';
+import '../core/server_clock.dart';
 import '../models/domain.dart';
 import 'app_repository.dart';
 
@@ -1050,6 +1051,7 @@ class DemoRepository implements AppRepository {
   @override
   Future<List<ClassSession>> courseSessions(String courseId) async {
     final user = _requireUser();
+    await autoCloseExpiredSessions();
     final course = _course(courseId);
     if (user.isTeacher && course.teacherId != user.id) {
       throw const AppException('You do not own this course.');
@@ -1235,7 +1237,7 @@ class DemoRepository implements AppRepository {
   /// Simulates pg_cron auto_close_expired_sessions() inside DemoRepository.
   Future<int> autoCloseExpiredSessions() async {
     var closed = 0;
-    final now = DateTime.now();
+    final now = ServerClock.now();
     for (final s in _sessions.toList()) {
       if (s.isOpen && s.endsAt != null && s.endsAt!.isBefore(now)) {
         await _closeSessionInternal(s);
@@ -1380,8 +1382,16 @@ class DemoRepository implements AppRepository {
   }
 
   @override
+  Future<DateTime> serverTime() async {
+    final now = ServerClock.now();
+    ServerClock.syncWithServerTime(now);
+    return now;
+  }
+
+  @override
   Future<LiveRoster> liveRoster(String sessionId) async {
     final user = _requireUser();
+    await autoCloseExpiredSessions();
     final session = _session(sessionId);
     if (user.isTeacher && session.teacherId != user.id) {
       throw const AppException('You do not own this session.');
