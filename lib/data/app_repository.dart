@@ -119,6 +119,7 @@ abstract class AppRepository {
     required String clientRequestId,
   });
   Future<CourseAttendanceSummary> studentCourseSummary(String courseId);
+  Future<List<StudentSessionStatus>> studentCourseRecords(String courseId);
 
   // Fixed zone layouts & devices (Admin / Teacher / Student)
   Future<List<ZoneLayout>> zoneLayouts();

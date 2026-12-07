@@ -725,6 +725,39 @@ class SupabaseRepository implements AppRepository {
   }
 
   @override
+  Future<List<StudentSessionStatus>> studentCourseRecords(
+    String courseId,
+  ) async {
+    try {
+      final uid = _client.auth.currentUser?.id;
+      if (uid == null) return const [];
+      final rows = await _client
+          .from('attendance_records')
+          .select(
+            'status, marked_at, method, class_sessions!inner(id, course_id, starts_at)',
+          )
+          .eq('student_id', uid)
+          .eq('class_sessions.course_id', courseId);
+
+      final records = _list(rows).map((row) {
+        final session = _map(row['class_sessions']);
+        return StudentSessionStatus(
+          sessionId: (session['id'] ?? '').toString(),
+          startsAt:
+              DateTime.tryParse(session['starts_at']?.toString() ?? '')
+                  ?.toLocal() ??
+              DateTime.now(),
+          status: AttendanceStatus.parse(row['status']?.toString()),
+          method: (row['method'] ?? '').toString(),
+        );
+      }).toList()..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+      return records;
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
   Future<List<ZoneLayout>> zoneLayouts() async {
     try {
       final rows = await _client

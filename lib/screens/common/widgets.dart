@@ -712,9 +712,6 @@ class StatusPill extends StatelessWidget {
     final color = switch (status) {
       AttendanceStatus.present => tokens.present,
       AttendanceStatus.absent => tokens.absent,
-      AttendanceStatus.late => tokens.unknown,
-      AttendanceStatus.excused => context.colors.secondary,
-      AttendanceStatus.underReview => context.colors.primary,
       null => tokens.muted,
     };
     return Container(

@@ -74,55 +74,29 @@ enum ZoneSize {
 
 enum AttendanceStatus {
   present,
-  absent,
-  late,
-  excused,
-  underReview;
+  absent;
 
   static AttendanceStatus? parse(String? value) {
     switch (value?.toLowerCase()) {
       case 'present':
+      case 'late':
+      case 'excused':
         return AttendanceStatus.present;
       case 'absent':
-        return AttendanceStatus.absent;
-      case 'late':
-        return AttendanceStatus.late;
-      case 'excused':
-        return AttendanceStatus.excused;
+      case 'partial':
       case 'under_review':
       case 'underreview':
-        return AttendanceStatus.underReview;
-      case 'partial':
         return AttendanceStatus.absent;
       default:
         return null;
     }
   }
 
-  String get value {
-    if (this == AttendanceStatus.underReview) return 'under_review';
-    return name;
-  }
+  String get value => name;
 
-  bool get isCountedPresent =>
-      this == AttendanceStatus.present ||
-      this == AttendanceStatus.late ||
-      this == AttendanceStatus.excused;
+  bool get isCountedPresent => this == AttendanceStatus.present;
 
-  String get shortLabel {
-    switch (this) {
-      case AttendanceStatus.present:
-        return 'P';
-      case AttendanceStatus.absent:
-        return 'A';
-      case AttendanceStatus.late:
-        return 'L';
-      case AttendanceStatus.excused:
-        return 'E';
-      case AttendanceStatus.underReview:
-        return 'R';
-    }
-  }
+  String get shortLabel => this == AttendanceStatus.present ? 'P' : 'A';
 }
 
 enum DeviceStatus {

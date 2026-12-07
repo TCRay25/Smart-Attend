@@ -27,12 +27,6 @@ class L10n {
         return t('present');
       case AttendanceStatus.absent:
         return t('absent');
-      case AttendanceStatus.late:
-        return t('late');
-      case AttendanceStatus.excused:
-        return t('excused');
-      case AttendanceStatus.underReview:
-        return t('under_review');
     }
   }
 
@@ -426,6 +420,26 @@ class L10n {
     'campus_cidrs': {
       AppLanguage.en: 'Allowed Campus IP / CIDR List',
       AppLanguage.bn: 'অনুমোদিত ক্যাম্পাস আইপি / সিআইডিআর',
+    },
+    'tap_date_hint': {
+      AppLanguage.en: 'Tap any date to see session details',
+      AppLanguage.bn: 'সেশনের বিবরণ দেখতে যেকোনো তারিখে ট্যাপ করুন',
+    },
+    'no_classes_on_day': {
+      AppLanguage.en: 'No classes recorded on this date.',
+      AppLanguage.bn: 'এই তারিখে কোনো ক্লাস রেকর্ড নেই।',
+    },
+    'recent': {
+      AppLanguage.en: 'Recent',
+      AppLanguage.bn: 'সাম্প্রতিক',
+    },
+    'no_present_today': {
+      AppLanguage.en: 'No present records today yet',
+      AppLanguage.bn: 'আজ এখনো কোনো উপস্থিতির রেকর্ড নেই',
+    },
+    'today_present_feed': {
+      AppLanguage.en: "Today's Present Classes",
+      AppLanguage.bn: 'আজকের উপস্থিত ক্লাসসমূহ',
     },
   };
 }

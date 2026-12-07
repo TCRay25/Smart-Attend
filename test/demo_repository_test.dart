@@ -19,10 +19,9 @@ void main() {
     expect(AttendanceStatus.values, [
       AttendanceStatus.present,
       AttendanceStatus.absent,
-      AttendanceStatus.late,
-      AttendanceStatus.excused,
-      AttendanceStatus.underReview,
     ]);
+    expect(AttendanceStatus.parse('late'), AttendanceStatus.present);
+    expect(AttendanceStatus.parse('partial'), AttendanceStatus.absent);
 
     final admin = await repository.login(
       identifier: 'admin@smartattend.edu',
@@ -599,8 +598,9 @@ void main() {
       final appealed = afterSummary.sessions.firstWhere(
         (s) => s.sessionId == absentSessions.first.sessionId,
       );
-      expect(appealed.status, AttendanceStatus.underReview);
       expect(appealed.appealReason, contains('Medical'));
+      final records = await repository.studentCourseRecords(course.id);
+      expect(records.length, afterSummary.sessions.length);
     }
   });
 

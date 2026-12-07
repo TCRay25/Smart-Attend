@@ -59,6 +59,8 @@ class AppColors {
   static const absentSoft = Color(0xFFFEEEEE);
   static const unknown = Color(0xFFD47B0A);
   static const unknownSoft = Color(0xFFFFF6E6);
+  static const calendarPresent = Color(0xFF1E6BFF);
+  static const calendarAbsent = Color(0xFFD9383A);
 
   // Dark mode base tones
   static const darkSurface = Color(0xFF0A1410);
@@ -552,12 +554,6 @@ Color statusColor(AttendanceStatus? status) {
       return AppColors.present;
     case AttendanceStatus.absent:
       return AppColors.absent;
-    case AttendanceStatus.late:
-      return AppColors.unknown;
-    case AttendanceStatus.excused:
-      return AppColors.accent;
-    case AttendanceStatus.underReview:
-      return AppColors.primary;
     case null:
       return AppColors.muted;
   }

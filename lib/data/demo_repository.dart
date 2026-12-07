@@ -1324,11 +1324,6 @@ class DemoRepository implements AppRepository {
       throw const AppException('You are not enrolled in this course.');
     }
     _appeals.putIfAbsent(sessionId, () => {})[user.id] = trimmed;
-    final current = _attendance[sessionId]?[user.id];
-    if (current == null || current == AttendanceStatus.absent) {
-      _attendance.putIfAbsent(sessionId, () => {})[user.id] =
-          AttendanceStatus.underReview;
-    }
     _auditLog(
       'attendance_appeal_submitted',
       '${user.fullName} appealed absence for session $sessionId: $trimmed',
@@ -1965,6 +1960,14 @@ class DemoRepository implements AppRepository {
       threshold: _indoorConfig.attendanceThreshold,
       sessions: sessions,
     );
+  }
+
+  @override
+  Future<List<StudentSessionStatus>> studentCourseRecords(
+    String courseId,
+  ) async {
+    final summary = await studentCourseSummary(courseId);
+    return summary.sessions;
   }
 
   IndoorEvaluationResult _evaluateDemoZoneProbe({
