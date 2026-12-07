@@ -16,6 +16,8 @@ class _DemoDetection {
     required this.presenceState,
     required this.positioningMethod,
     required this.confidenceScore,
+    this.computedXM,
+    this.computedYM,
     DateTime? detectedAt,
   }) : detectedAt = detectedAt ?? DateTime.now();
 
@@ -23,6 +25,8 @@ class _DemoDetection {
   final DevicePresenceState presenceState;
   final String positioningMethod;
   final double confidenceScore;
+  final double? computedXM;
+  final double? computedYM;
   final DateTime detectedAt;
   String teacherDecision = 'pending';
 }
@@ -1416,6 +1420,8 @@ class DemoRepository implements AppRepository {
         confidenceScore: detection?.confidenceScore ?? 0,
         teacherDecision: detection?.teacherDecision ?? 'pending',
         isDeviceBound: student.deviceStatus == DeviceStatus.approved,
+        computedXM: detection?.computedXM,
+        computedYM: detection?.computedYM,
       );
     }).toList()..sort((a, b) => a.studentCode.compareTo(b.studentCode));
 
@@ -1806,6 +1812,8 @@ class DemoRepository implements AppRepository {
       presenceState: eval.presenceState,
       positioningMethod: eval.positioningMethod,
       confidenceScore: eval.confidenceScore,
+      computedXM: eval.computedXM,
+      computedYM: eval.computedYM,
     );
     if (eval.presenceState == DevicePresenceState.detected) {
       det.teacherDecision = 'confirmed';
@@ -1964,6 +1972,80 @@ class DemoRepository implements AppRepository {
     required IndoorProbePayload probe,
     required List<Map<String, dynamic>> anchorWifi,
   }) {
+    // 1. Fixed zone device RSSI trilateration when >= 3 online devices match
+    final onlineDevs = _zoneDevices.where((d) => d.isOnline).toList();
+    if (onlineDevs.length >= 3 &&
+        (probe.deviceRssi.isNotEmpty || probe.wifiSamples.isNotEmpty)) {
+      final rssiById = <String, double>{};
+      final rssiByMac = <String, double>{};
+      for (final item in probe.deviceRssi) {
+        final r = item['rssi'];
+        if (r is num && r < 0) {
+          final id = item['device_id']?.toString() ?? '';
+          final mac = item['mac']?.toString().toLowerCase() ?? '';
+          if (id.isNotEmpty) rssiById[id] = r.toDouble();
+          if (mac.isNotEmpty) rssiByMac[mac] = r.toDouble();
+        }
+      }
+      for (final s in probe.wifiSamples) {
+        rssiByMac.putIfAbsent(s.bssid.toLowerCase(), () => s.rssi.toDouble());
+      }
+      final anchors = <({double x, double y, double r})>[];
+      ZoneLayout? layout;
+      for (final dev in onlineDevs) {
+        final rssi = rssiById[dev.id] ?? rssiByMac[dev.mac.toLowerCase()];
+        if (rssi != null) {
+          final rangeM = pow(
+            10,
+            (dev.txPowerDbm - rssi) / (10 * dev.pathLossN),
+          ).toDouble();
+          anchors.add((x: dev.xM, y: dev.yM, r: rangeM));
+          layout ??= _zoneLayouts.cast<ZoneLayout?>().firstWhere(
+            (l) => l?.id == dev.layoutId,
+            orElse: () => null,
+          );
+        }
+      }
+      if (anchors.length >= 3 && layout != null) {
+        final ref = anchors.first;
+        double a11 = 0, a12 = 0, a22 = 0, b1 = 0, b2 = 0;
+        for (var i = 1; i < anchors.length; i++) {
+          final a = anchors[i];
+          final r0 = 2 * (a.x - ref.x);
+          final r1 = 2 * (a.y - ref.y);
+          final rhs =
+              (ref.r * ref.r - a.r * a.r) -
+              (ref.x * ref.x - a.x * a.x) -
+              (ref.y * ref.y - a.y * a.y);
+          a11 += r0 * r0;
+          a12 += r0 * r1;
+          a22 += r1 * r1;
+          b1 += r0 * rhs;
+          b2 += r1 * rhs;
+        }
+        final det = a11 * a22 - a12 * a12;
+        if (det.abs() > 1e-6) {
+          final x = (a22 * b1 - a12 * b2) / det;
+          final y = (a11 * b2 - a12 * b1) / det;
+          final inside =
+              x >= 0 && x <= layout.widthM && y >= 0 && y <= layout.lengthM;
+          return IndoorEvaluationResult(
+            presenceState: inside
+                ? DevicePresenceState.detected
+                : DevicePresenceState.undetected,
+            positioningMethod: 'zone_fusion',
+            confidenceScore: inside ? 0.9 : 0.82,
+            computedXM: double.parse(x.toStringAsFixed(2)),
+            computedYM: double.parse(y.toStringAsFixed(2)),
+            distanceFromRoomM: inside ? 0 : 10,
+            explanation: inside
+                ? 'Trilaterated inside zone at (${x.toStringAsFixed(1)}m, ${y.toStringAsFixed(1)}m).'
+                : 'Trilaterated outside zone at (${x.toStringAsFixed(1)}m, ${y.toStringAsFixed(1)}m).',
+          );
+        }
+      }
+    }
+
     final zoneRadius = session.zoneRadiusM ?? 22.0;
     final gpsDist = IndoorLocator.haversineMeters(
       probe.latitude ?? 0,

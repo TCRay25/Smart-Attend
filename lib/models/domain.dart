@@ -866,6 +866,7 @@ class IndoorProbePayload {
     this.wifiSamples = const [],
     this.bleRssi,
     this.bleBeaconId,
+    this.deviceRssi = const [],
     this.limitationNote = '',
   });
 
@@ -881,6 +882,7 @@ class IndoorProbePayload {
   final List<WifiSignalSample> wifiSamples;
   final int? bleRssi;
   final String? bleBeaconId;
+  final List<Map<String, dynamic>> deviceRssi;
   final String limitationNote;
 
   Map<String, dynamic> toJson() => {
@@ -897,6 +899,7 @@ class IndoorProbePayload {
     if (bleRssi != null) 'ble_rssi': bleRssi,
     if (bleBeaconId != null && bleBeaconId!.isNotEmpty)
       'ble_beacon_id': bleBeaconId,
+    if (deviceRssi.isNotEmpty) 'device_rssi': deviceRssi,
     'limitation_note': limitationNote,
   };
 
@@ -924,6 +927,10 @@ class IndoorProbePayload {
             .toList(),
         bleRssi: json['ble_rssi'] == null ? null : _int(json['ble_rssi']),
         bleBeaconId: json['ble_beacon_id']?.toString(),
+        deviceRssi: (json['device_rssi'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList(),
         limitationNote: _str(json['limitation_note']),
       );
 }
@@ -1141,6 +1148,8 @@ class RosterEntry {
     this.isDeviceBound = false,
     this.detectedRoomId = '',
     this.detectedRoomLabel = '',
+    this.computedXM,
+    this.computedYM,
   });
 
   final String studentId;
@@ -1157,6 +1166,8 @@ class RosterEntry {
   final bool isDeviceBound;
   final String detectedRoomId;
   final String detectedRoomLabel;
+  final double? computedXM;
+  final double? computedYM;
 
   bool get isInsideSelectedRoom =>
       presenceState == DevicePresenceState.detected;
@@ -1183,6 +1194,12 @@ class RosterEntry {
     isDeviceBound: _bool(json['is_device_bound']),
     detectedRoomId: _str(json['detected_room_id']),
     detectedRoomLabel: _str(json['detected_room_label']),
+    computedXM: json['computed_x_m'] == null
+        ? null
+        : _double(json['computed_x_m']),
+    computedYM: json['computed_y_m'] == null
+        ? null
+        : _double(json['computed_y_m']),
   );
 }
 

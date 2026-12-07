@@ -48,6 +48,8 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   double? _anchorLat;
   double? _anchorLon;
   int _anchorWifiCount = 0;
+  ZoneLayout? _zoneLayout;
+  List<ZoneDevice> _zoneDevices = const [];
   dynamic _positioning;
 
   /// Student IDs currently confirmed Present when finalizing a live room session.
@@ -84,6 +86,13 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
     });
     try {
       final repo = context.read<AppState>().repository;
+      try {
+        final layouts = await repo.zoneLayouts();
+        if (layouts.isNotEmpty) {
+          _zoneLayout = layouts.first;
+          _zoneDevices = await repo.zoneDevices(layoutId: _zoneLayout!.id);
+        }
+      } catch (_) {}
       if (_session?.zoneSize != null) {
         _zoneSize = _session!.zoneSize!;
         _lastAnchorAt = _session!.anchorUpdatedAt;
@@ -238,6 +247,72 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
     } catch (_) {
       // Keep session running even if a periodic refresh fails.
     }
+  }
+
+  Future<void> _showDotActionSheet(RosterEntry entry, bool isOpen) async {
+    final isPresent = _confirmedPresentIds.contains(entry.studentId);
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                PersonAvatar(name: entry.name, radius: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(entry.name, style: context.textTheme.titleMedium),
+                      Text(
+                        '${entry.studentCode}'
+                        '${entry.computedXM != null && entry.computedYM != null ? ' · (${entry.computedXM!.toStringAsFixed(1)}m, ${entry.computedYM!.toStringAsFixed(1)}m)' : ''}'
+                        '${entry.confidenceScore > 0 ? ' · ${(entry.confidenceScore * 100).round()}%' : ''}',
+                        style: context.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                PresencePill(state: entry.presenceState),
+              ],
+            ),
+            if (isOpen) ...[
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _quickOverride(entry, true);
+                      },
+                      icon: const Icon(Icons.check_rounded, size: 18),
+                      label: const Text('Mark Present'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _quickOverride(entry, false);
+                      },
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      label: Text(isPresent ? 'Mark Absent' : 'Keep Absent'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _quickOverride(RosterEntry entry, bool markPresent) async {
@@ -998,6 +1073,18 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
+                    if (_zoneLayout != null && roster != null) ...[
+                      _LiveZoneMapCard(
+                        layout: _zoneLayout!,
+                        devices: _zoneDevices,
+                        entries: roster.entries,
+                        confirmedPresentIds: _confirmedPresentIds,
+                        isOpen: isOpen,
+                        lang: lang,
+                        onTapStudent: (entry) => _showDotActionSheet(entry, isOpen),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (isOpen)
                       Row(
                         children: [
@@ -1163,6 +1250,190 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+class _LiveZoneMapCard extends StatelessWidget {
+  const _LiveZoneMapCard({
+    required this.layout,
+    required this.devices,
+    required this.entries,
+    required this.confirmedPresentIds,
+    required this.isOpen,
+    required this.lang,
+    required this.onTapStudent,
+  });
+
+  final ZoneLayout layout;
+  final List<ZoneDevice> devices;
+  final List<RosterEntry> entries;
+  final Set<String> confirmedPresentIds;
+  final bool isOpen;
+  final AppLanguage lang;
+  final ValueChanged<RosterEntry> onTapStudent;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final onlineCount = devices.where((d) => d.isOnline).length;
+    final detectedOrUncertain = entries
+        .where(
+          (e) =>
+              e.presenceState == DevicePresenceState.detected ||
+              e.presenceState == DevicePresenceState.uncertain,
+        )
+        .toList();
+    final presentTotal = isOpen
+        ? confirmedPresentIds.length
+        : entries
+              .where((e) => e.status == AttendanceStatus.present)
+              .length;
+
+    return SectionCard(
+      title: '${L10n.t('live_zone_map', lang)} · ${layout.name}',
+      subtitle:
+          '${layout.widthM.toStringAsFixed(0)}m × ${layout.lengthM.toStringAsFixed(0)}m · Tap any student dot to inspect or override',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (onlineCount < 3) ...[
+            InfoBanner(
+              message: L10n.t('trilateration_fallback_notice', lang),
+              icon: Icons.info_outline_rounded,
+              color: tokens.unknown,
+            ),
+            const SizedBox(height: 10),
+          ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final w = constraints.maxWidth;
+              final h = (w * (layout.lengthM / layout.widthM)).clamp(
+                180.0,
+                260.0,
+              );
+              return Container(
+                width: w,
+                height: h,
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSubtle,
+                  borderRadius: AppRadius.mdAll,
+                  border: Border.all(
+                    color: context.colors.primary,
+                    width: 1.8,
+                  ),
+                ),
+                child: Stack(
+                  children: [
+                    for (final d in devices)
+                      Positioned(
+                        left: ((d.xM / layout.widthM) * w - 7).clamp(
+                          4.0,
+                          w - 18,
+                        ),
+                        top: ((d.yM / layout.lengthM) * h - 7).clamp(
+                          4.0,
+                          h - 18,
+                        ),
+                        child: Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: d.isOnline
+                                ? tokens.present.withValues(alpha: 0.35)
+                                : tokens.absent.withValues(alpha: 0.35),
+                            border: Border.all(
+                              color: d.isOnline ? tokens.present : tokens.absent,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    for (var i = 0; i < detectedOrUncertain.length; i++)
+                      Builder(
+                        builder: (context) {
+                          final entry = detectedOrUncertain[i];
+                          final isDetected =
+                              entry.presenceState ==
+                              DevicePresenceState.detected;
+                          final xM =
+                              entry.computedXM ??
+                              ((layout.widthM * 0.2) +
+                                  ((i * 2.7) % (layout.widthM * 0.6)));
+                          final yM =
+                              entry.computedYM ??
+                              ((layout.lengthM * 0.2) +
+                                  (((i * 3.1) + 1.4) % (layout.lengthM * 0.6)));
+                          final left = ((xM / layout.widthM) * w - 10).clamp(
+                            6.0,
+                            w - 26,
+                          );
+                          final top = ((yM / layout.lengthM) * h - 10).clamp(
+                            6.0,
+                            h - 26,
+                          );
+                          return Positioned(
+                            left: left,
+                            top: top,
+                            child: GestureDetector(
+                              onTap: () => onTapStudent(entry),
+                              child: Tooltip(
+                                message: '${entry.name} (${entry.studentCode})',
+                                child: Container(
+                                  width: 20,
+                                  height: 20,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: isDetected
+                                        ? tokens.present
+                                        : tokens.muted,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 2,
+                                    ),
+                                    boxShadow: isDetected
+                                        ? [
+                                            BoxShadow(
+                                              color: tokens.present.withValues(
+                                                alpha: 0.55,
+                                              ),
+                                              blurRadius: 10,
+                                              spreadRadius: 2,
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Text(
+                '${L10n.t('present', lang)} $presentTotal / Total ${entries.length}',
+                style: context.textTheme.titleSmall?.copyWith(
+                  color: tokens.present,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '$onlineCount/${devices.length} ${L10n.t('online', lang)}',
+                style: context.textTheme.labelSmall,
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

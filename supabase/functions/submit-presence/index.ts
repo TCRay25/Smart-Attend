@@ -61,6 +61,38 @@ async function sha256Hex(message: string): Promise<string> {
     .join('');
 }
 
+function parseIpv4(ip: string): number | null {
+  const parts = ip.trim().split('.');
+  if (parts.length !== 4) return null;
+  let num = 0;
+  for (const p of parts) {
+    const n = Number(p);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+    num = (num << 8) | n;
+  }
+  return num >>> 0;
+}
+
+function ipInCidr(ip: string, cidr: string): boolean {
+  const [net, bitsStr] = cidr.split('/');
+  const ipNum = parseIpv4(ip);
+  const netNum = parseIpv4(net ?? '');
+  if (ipNum === null || netNum === null) return false;
+  const bits = bitsStr === undefined ? 32 : Number(bitsStr);
+  if (!Number.isInteger(bits) || bits < 0 || bits > 32) return false;
+  const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+  return (ipNum & mask) === (netNum & mask);
+}
+
+function extractClientIp(req: Request): string | null {
+  const fwd = req.headers.get('x-forwarded-for');
+  if (fwd) {
+    const first = fwd.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  return req.headers.get('cf-connecting-ip')?.trim() ?? null;
+}
+
 function estimateBleDistanceM(rssi: number, txPowerAt1m = -59, n = 2.4): number {
   return Math.pow(10, (txPowerAt1m - rssi) / (10 * n));
 }
@@ -254,6 +286,7 @@ Deno.serve(async (req) => {
       wifi_samples: wifiSamples = [],
       ble_rssi: bleRssi,
       ble_beacon_id: bleBeaconId,
+      device_rssi: deviceRssi = [],
     } = payload as Record<string, unknown>;
     // Never trust any client-supplied presence_state; always compute server-side.
 
@@ -323,7 +356,7 @@ Deno.serve(async (req) => {
     const { data: session, error: sessErr } = await adminClient
       .from('class_sessions')
       .select(
-        'id, course_id, room_id, status, starts_at, ends_at, anchor_lat, anchor_lon, anchor_accuracy_m, anchor_wifi, zone_size, zone_radius_m, anchor_updated_at, ble_beacon_id',
+        'id, course_id, room_id, zone_layout_id, status, starts_at, ends_at, anchor_lat, anchor_lon, anchor_accuracy_m, anchor_wifi, zone_size, zone_radius_m, anchor_updated_at, ble_beacon_id',
       )
       .eq('id', sessionId)
       .maybeSingle();
@@ -344,14 +377,22 @@ Deno.serve(async (req) => {
 
     const targetRoomId = session.room_id ?? (typeof roomId === 'string' ? roomId : null);
 
-    // 8. Fetch settings server-side
+    // 8. Fetch settings server-side (including soft campus CIDR allowlist)
     const { data: settings } = await adminClient
       .from('settings')
-      .select('min_confidence_score, rssi_match_tolerance_db')
+      .select('min_confidence_score, rssi_match_tolerance_db, allowed_campus_cidrs')
       .eq('id', 1)
       .maybeSingle();
     const minConfidence = Number(settings?.min_confidence_score ?? 0.65);
     const rssiTol = Number(settings?.rssi_match_tolerance_db ?? 12);
+    const campusCidrs: string[] = Array.isArray(settings?.allowed_campus_cidrs)
+      ? settings.allowed_campus_cidrs.map((c: unknown) => String(c))
+      : [];
+    const clientIp = extractClientIp(req);
+    const campusIpMatch =
+      campusCidrs.length === 0
+        ? true
+        : (clientIp !== null && campusCidrs.some((cidr) => ipInCidr(clientIp, cidr)));
 
     let presenceState = 'uncertain';
     let positioningMethod = 'uncalibrated';
@@ -359,7 +400,99 @@ Deno.serve(async (req) => {
     let computedX: number | null = null;
     let computedY: number | null = null;
     let distanceFromRoomM: number | null = null;
+    let trilaterationFallback = false;
+    let onlineDeviceCount = 0;
     let message = 'Location uncertain. Routed for teacher review.';
+
+    // 8.0 Fixed zone device RSSI trilateration when >= 3 online devices report RSSI
+    const fiveMinAgoIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    let devQuery = adminClient
+      .from('zone_devices')
+      .select('id, layout_id, mac, x_m, y_m, tx_power_dbm, path_loss_n, last_seen_at')
+      .eq('is_active', true)
+      .gte('last_seen_at', fiveMinAgoIso);
+    if (session.zone_layout_id) {
+      devQuery = devQuery.eq('layout_id', session.zone_layout_id);
+    }
+    const { data: onlineDevices } = await devQuery;
+    onlineDeviceCount = onlineDevices?.length ?? 0;
+
+    if (onlineDevices && onlineDevices.length >= 3) {
+      const rssiById = new Map<string, number>();
+      const rssiByMac = new Map<string, number>();
+      if (Array.isArray(deviceRssi)) {
+        for (const item of deviceRssi as Array<Record<string, unknown>>) {
+          const r = item.rssi;
+          if (typeof r !== 'number' || !Number.isFinite(r) || r >= 0) continue;
+          if (typeof item.device_id === 'string' && item.device_id) {
+            rssiById.set(item.device_id, r);
+          }
+          if (typeof item.mac === 'string' && item.mac) {
+            rssiByMac.set(item.mac.toLowerCase(), r);
+          }
+        }
+      }
+      if (Array.isArray(wifiSamples)) {
+        for (const s of wifiSamples as Array<Record<string, unknown>>) {
+          const b = String(s.bssid ?? '').toLowerCase();
+          if (b && typeof s.rssi === 'number' && !rssiByMac.has(b)) {
+            rssiByMac.set(b, s.rssi);
+          }
+        }
+      }
+
+      const anchors: Array<{ x: number; y: number; rangeM: number }> = [];
+      let layoutId: string | null = session.zone_layout_id ?? null;
+      for (const dev of onlineDevices) {
+        const rssi = rssiById.get(dev.id) ?? rssiByMac.get(String(dev.mac ?? '').toLowerCase());
+        if (rssi !== undefined) {
+          const tx = Number(dev.tx_power_dbm ?? -59);
+          const n = Number(dev.path_loss_n ?? 2.4);
+          const rangeM = estimateBleDistanceM(rssi, tx, n);
+          anchors.push({ x: Number(dev.x_m), y: Number(dev.y_m), rangeM });
+          layoutId ??= dev.layout_id ?? null;
+        }
+      }
+
+      if (anchors.length >= 3 && layoutId) {
+        const { data: layout } = await adminClient
+          .from('zone_layouts')
+          .select('width_m, length_m')
+          .eq('id', layoutId)
+          .maybeSingle();
+        const pos = solveRtt2D(anchors);
+        if (pos && layout) {
+          computedX = Number(pos.x.toFixed(2));
+          computedY = Number(pos.y.toFixed(2));
+          const inside = isPointInRect(
+            pos.x,
+            pos.y,
+            0,
+            0,
+            Number(layout.width_m),
+            Number(layout.length_m),
+          );
+          positioningMethod = 'zone_fusion';
+          const baseConf = inside ? 0.9 : 0.82;
+          confidenceScore = Number(
+            Math.max(0.1, baseConf - (campusIpMatch ? 0 : 0.15)).toFixed(3),
+          );
+          if (inside && confidenceScore >= minConfidence) {
+            presenceState = 'detected';
+            distanceFromRoomM = 0;
+            message = `Trilaterated inside zone at (${computedX}m, ${computedY}m). Marked Present.`;
+          } else if (inside) {
+            presenceState = 'uncertain';
+            message = `Inside zone at (${computedX}m, ${computedY}m) but off-campus IP lowered confidence.`;
+          } else {
+            presenceState = 'undetected';
+            message = `Trilaterated outside zone at (${computedX}m, ${computedY}m).`;
+          }
+        }
+      }
+    } else {
+      trilaterationFallback = true;
+    }
 
     const hasZoneAnchor =
       typeof session.anchor_lat === 'number' &&
@@ -368,7 +501,7 @@ Deno.serve(async (req) => {
       Number.isFinite(session.anchor_lon) &&
       !(session.anchor_lat === 0 && session.anchor_lon === 0);
 
-    if (hasZoneAnchor) {
+    if (computedX === null && hasZoneAnchor) {
       const zoneRadiusM = Number(session.zone_radius_m ?? 22);
       const studentAcc = typeof gpsAccuracyM === 'number' ? gpsAccuracyM : 20;
       const anchorAcc = typeof session.anchor_accuracy_m === 'number'
@@ -436,7 +569,10 @@ Deno.serve(async (req) => {
         usedSignals.push('ble');
       }
 
-      const fused = Math.min(1, Math.max(0, weighted / weightSum));
+      const fused = Math.min(
+        1,
+        Math.max(0, weighted / weightSum - (campusIpMatch ? 0 : 0.15)),
+      );
       confidenceScore = Number(fused.toFixed(3));
       positioningMethod = usedSignals.length >= 2
         ? 'zone_fusion'
@@ -619,6 +755,9 @@ Deno.serve(async (req) => {
           ble_rssi: typeof bleRssi === 'number' ? bleRssi : null,
           zone_size: session.zone_size ?? null,
           zone_radius_m: session.zone_radius_m ?? null,
+          campus_ip_match: campusIpMatch,
+          online_zone_devices: onlineDeviceCount,
+          trilateration_fallback: trilaterationFallback,
         },
         p_nonce: nonce,
       },

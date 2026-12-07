@@ -232,6 +232,7 @@ class AppState extends ChangeNotifier {
       if (probe.bleRssi != null) 'ble_rssi': probe.bleRssi,
       if (probe.bleBeaconId != null && probe.bleBeaconId!.isNotEmpty)
         'ble_beacon_id': probe.bleBeaconId,
+      if (probe.deviceRssi.isNotEmpty) 'device_rssi': probe.deviceRssi,
     };
     final canonical = canonicalJsonEncode(rawPayload);
     final signature = await identity.sign(canonical);
