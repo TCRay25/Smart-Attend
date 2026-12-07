@@ -725,6 +725,132 @@ class SupabaseRepository implements AppRepository {
   }
 
   @override
+  Future<List<ZoneLayout>> zoneLayouts() async {
+    try {
+      final rows = await _client
+          .from('zone_layouts')
+          .select()
+          .order('created_at', ascending: true);
+      return _list(rows).map(ZoneLayout.fromJson).toList();
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<ZoneLayout> saveZoneLayout({
+    String? id,
+    required String name,
+    required double widthM,
+    required double lengthM,
+  }) async {
+    try {
+      final payload = {
+        'id': ?id,
+        'name': name.trim(),
+        'width_m': widthM,
+        'length_m': lengthM,
+      };
+      final row = await _client
+          .from('zone_layouts')
+          .upsert(payload)
+          .select()
+          .single();
+      return ZoneLayout.fromJson(_map(row));
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<List<ZoneDevice>> zoneDevices({String? layoutId}) async {
+    try {
+      var query = _client.from('zone_devices').select();
+      if (layoutId != null && layoutId.isNotEmpty) {
+        query = query.eq('layout_id', layoutId);
+      }
+      final rows = await query.order('name', ascending: true);
+      return _list(rows).map(ZoneDevice.fromJson).toList();
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<ZoneDevice> saveZoneDevice({
+    String? id,
+    String? layoutId,
+    required String name,
+    required String ipAddress,
+    required String mac,
+    required String kind,
+    required double xM,
+    required double yM,
+    double txPowerDbm = -59.0,
+    double pathLossN = 2.4,
+    bool isActive = true,
+  }) async {
+    try {
+      final payload = <String, dynamic>{
+        'id': ?id,
+        'layout_id': layoutId,
+        'name': name.trim(),
+        'ip_address': ipAddress.trim().isEmpty ? null : ipAddress.trim(),
+        'mac': mac.trim().toLowerCase(),
+        'kind': kind,
+        'x_m': xM,
+        'y_m': yM,
+        'tx_power_dbm': txPowerDbm,
+        'path_loss_n': pathLossN,
+        'is_active': isActive,
+      };
+      final row = await _client
+          .from('zone_devices')
+          .upsert(payload)
+          .select()
+          .single();
+      return ZoneDevice.fromJson(_map(row));
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<List<String>> campusCidrs() async {
+    try {
+      final row = await _client
+          .from('settings')
+          .select('allowed_campus_cidrs')
+          .eq('id', 1)
+          .maybeSingle();
+      final raw = row?['allowed_campus_cidrs'];
+      if (raw is List) {
+        return raw.map((e) => e.toString()).toList();
+      }
+      return const [];
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<List<String>> updateCampusCidrs(List<String> cidrs) async {
+    try {
+      final cleaned = cidrs
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      await _client
+          .from('settings')
+          .update({'allowed_campus_cidrs': cleaned})
+          .eq('id', 1);
+      return cleaned;
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
   Future<List<PlaceSearchResult>> searchPlaces(String query) async {
     try {
       final response = await _client.functions.invoke(

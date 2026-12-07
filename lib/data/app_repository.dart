@@ -120,6 +120,31 @@ abstract class AppRepository {
   });
   Future<CourseAttendanceSummary> studentCourseSummary(String courseId);
 
+  // Fixed zone layouts & devices (Admin / Teacher / Student)
+  Future<List<ZoneLayout>> zoneLayouts();
+  Future<ZoneLayout> saveZoneLayout({
+    String? id,
+    required String name,
+    required double widthM,
+    required double lengthM,
+  });
+  Future<List<ZoneDevice>> zoneDevices({String? layoutId});
+  Future<ZoneDevice> saveZoneDevice({
+    String? id,
+    String? layoutId,
+    required String name,
+    required String ipAddress,
+    required String mac,
+    required String kind,
+    required double xM,
+    required double yM,
+    double txPowerDbm = -59.0,
+    double pathLossN = 2.4,
+    bool isActive = true,
+  });
+  Future<List<String>> campusCidrs();
+  Future<List<String>> updateCampusCidrs(List<String> cidrs);
+
   // Google Places / Geocoding proxy (Admin)
   Future<List<PlaceSearchResult>> searchPlaces(String query);
   Future<String> reverseGeocode(double latitude, double longitude);

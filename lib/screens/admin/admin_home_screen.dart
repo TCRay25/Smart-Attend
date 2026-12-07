@@ -17,6 +17,7 @@ import 'admin_indoor_config_screen.dart';
 import 'admin_promotion_screen.dart';
 import 'admin_rooms_screen.dart';
 import 'admin_users_screen.dart';
+import 'admin_zone_devices_screen.dart';
 
 class AdminHomeScreen extends StatefulWidget {
   const AdminHomeScreen({super.key});
@@ -360,6 +361,15 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         Card(
           child: Column(
             children: [
+              _ActionTile(
+                icon: Icons.router_outlined,
+                color: primary,
+                title: L10n.t('zone_devices', language),
+                subtitle:
+                    'Register fixed BLE/Wi-Fi zone devices by IP, place on rectangle & campus CIDRs',
+                onTap: () => _push(const AdminZoneDevicesScreen()),
+              ),
+              const Divider(height: 1),
               _ActionTile(
                 icon: Icons.place_outlined,
                 color: AppColors.primary,

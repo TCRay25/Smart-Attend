@@ -1693,6 +1693,84 @@ class StudentSessionStatus {
       );
 }
 
+class ZoneLayout {
+  const ZoneLayout({
+    required this.id,
+    required this.name,
+    this.widthM = 12.0,
+    this.lengthM = 14.0,
+  });
+
+  final String id;
+  final String name;
+  final double widthM;
+  final double lengthM;
+
+  factory ZoneLayout.fromJson(Map<String, dynamic> json) => ZoneLayout(
+    id: _str(json['id']),
+    name: _str(json['name'], 'Default Zone'),
+    widthM: _double(json['width_m'], 12.0),
+    lengthM: _double(json['length_m'], 14.0),
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (id.isNotEmpty) 'id': id,
+    'name': name,
+    'width_m': widthM,
+    'length_m': lengthM,
+  };
+}
+
+class ZoneDevice {
+  const ZoneDevice({
+    required this.id,
+    this.layoutId,
+    required this.name,
+    this.ipAddress = '',
+    this.mac = '',
+    this.kind = 'ble',
+    this.xM = 0.0,
+    this.yM = 0.0,
+    this.txPowerDbm = -59.0,
+    this.pathLossN = 2.4,
+    this.lastSeenAt,
+    this.isActive = true,
+  });
+
+  final String id;
+  final String? layoutId;
+  final String name;
+  final String ipAddress;
+  final String mac;
+  final String kind; // 'ble' | 'wifi'
+  final double xM;
+  final double yM;
+  final double txPowerDbm;
+  final double pathLossN;
+  final DateTime? lastSeenAt;
+  final bool isActive;
+
+  bool get isOnline {
+    if (!isActive || lastSeenAt == null) return false;
+    return DateTime.now().difference(lastSeenAt!).inMinutes < 5;
+  }
+
+  factory ZoneDevice.fromJson(Map<String, dynamic> json) => ZoneDevice(
+    id: _str(json['id']),
+    layoutId: json['layout_id']?.toString(),
+    name: _str(json['name']),
+    ipAddress: _str(json['ip_address']),
+    mac: _str(json['mac']),
+    kind: _str(json['kind'], 'ble'),
+    xM: _double(json['x_m']),
+    yM: _double(json['y_m']),
+    txPowerDbm: _double(json['tx_power_dbm'], -59.0),
+    pathLossN: _double(json['path_loss_n'], 2.4),
+    lastSeenAt: _date(json['last_seen_at']),
+    isActive: json['is_active'] != false,
+  );
+}
+
 class CourseAttendanceSummary {
   const CourseAttendanceSummary({
     required this.course,

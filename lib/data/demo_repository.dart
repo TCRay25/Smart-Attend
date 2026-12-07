@@ -61,6 +61,9 @@ class DemoRepository implements AppRepository {
   final Map<String, List<Map<String, dynamic>>> _sessionAnchorWifi = {};
   final Map<String, List<Map<String, dynamic>>> _anchorHistory = {};
   final Map<String, Map<String, String>> _appeals = {};
+  final List<ZoneLayout> _zoneLayouts = [];
+  final List<ZoneDevice> _zoneDevices = [];
+  List<String> _campusCidrs = ['103.145.120.0/24', '192.168.1.0/24'];
   final Set<String> _validStudentIds = {};
   final List<DeviceRequest> _deviceRequests = [];
   final List<AuditEntry> _audit = [];
@@ -90,6 +93,70 @@ class DemoRepository implements AppRepository {
     _terms.addAll(const [
       AcademicTerm(id: 'term-spring-2026', name: 'Spring 2026'),
       AcademicTerm(id: 'term-fall-2026', name: 'Fall 2026'),
+    ]);
+
+    _zoneLayouts.add(
+      const ZoneLayout(
+        id: 'layout-main-hall',
+        name: 'Lecture Hall Zone A',
+        widthM: 12.0,
+        lengthM: 14.0,
+      ),
+    );
+    final now = DateTime.now();
+    _zoneDevices.addAll([
+      ZoneDevice(
+        id: 'zdev-1',
+        layoutId: 'layout-main-hall',
+        name: 'Corner NW Beacon',
+        ipAddress: '192.168.1.101',
+        mac: 'a4:c1:38:00:01:01',
+        kind: 'ble',
+        xM: 1.0,
+        yM: 1.0,
+        txPowerDbm: -59,
+        pathLossN: 2.3,
+        lastSeenAt: now.subtract(const Duration(seconds: 25)),
+      ),
+      ZoneDevice(
+        id: 'zdev-2',
+        layoutId: 'layout-main-hall',
+        name: 'Corner NE Beacon',
+        ipAddress: '192.168.1.102',
+        mac: 'a4:c1:38:00:01:02',
+        kind: 'ble',
+        xM: 11.0,
+        yM: 1.0,
+        txPowerDbm: -59,
+        pathLossN: 2.3,
+        lastSeenAt: now.subtract(const Duration(seconds: 40)),
+      ),
+      ZoneDevice(
+        id: 'zdev-3',
+        layoutId: 'layout-main-hall',
+        name: 'Rear Center AP',
+        ipAddress: '192.168.1.103',
+        mac: 'a4:c1:38:00:01:03',
+        kind: 'wifi',
+        xM: 6.0,
+        yM: 13.0,
+        txPowerDbm: -56,
+        pathLossN: 2.4,
+        lastSeenAt: now.subtract(const Duration(seconds: 15)),
+      ),
+      ZoneDevice(
+        id: 'zdev-4',
+        layoutId: 'layout-main-hall',
+        name: 'Doorway Sensor (Offline)',
+        ipAddress: '192.168.1.104',
+        mac: 'a4:c1:38:00:01:04',
+        kind: 'ble',
+        xM: 11.0,
+        yM: 12.5,
+        txPowerDbm: -59,
+        pathLossN: 2.4,
+        lastSeenAt: now.subtract(const Duration(minutes: 25)),
+      ),
     ]);
 
     _buildings.add(
@@ -1988,6 +2055,98 @@ class DemoRepository implements AppRepository {
       distanceFromRoomM: gpsDist,
       explanation: 'Outside teacher zone (${gpsDist.round()}m from anchor).',
     );
+  }
+
+  @override
+  Future<List<ZoneLayout>> zoneLayouts() async => List.unmodifiable(_zoneLayouts);
+
+  @override
+  Future<ZoneLayout> saveZoneLayout({
+    String? id,
+    required String name,
+    required double widthM,
+    required double lengthM,
+  }) async {
+    _requireAdmin();
+    final layoutId = (id != null && id.isNotEmpty)
+        ? id
+        : 'layout-${++_idCounter}';
+    final layout = ZoneLayout(
+      id: layoutId,
+      name: name.trim(),
+      widthM: widthM,
+      lengthM: lengthM,
+    );
+    final idx = _zoneLayouts.indexWhere((l) => l.id == layoutId);
+    if (idx >= 0) {
+      _zoneLayouts[idx] = layout;
+    } else {
+      _zoneLayouts.add(layout);
+    }
+    _auditLog('zone_layout_saved', 'Saved zone layout ${layout.name}.');
+    return layout;
+  }
+
+  @override
+  Future<List<ZoneDevice>> zoneDevices({String? layoutId}) async {
+    if (layoutId == null || layoutId.isEmpty) {
+      return List.unmodifiable(_zoneDevices);
+    }
+    return _zoneDevices.where((d) => d.layoutId == layoutId).toList();
+  }
+
+  @override
+  Future<ZoneDevice> saveZoneDevice({
+    String? id,
+    String? layoutId,
+    required String name,
+    required String ipAddress,
+    required String mac,
+    required String kind,
+    required double xM,
+    required double yM,
+    double txPowerDbm = -59.0,
+    double pathLossN = 2.4,
+    bool isActive = true,
+  }) async {
+    _requireAdmin();
+    final devId = (id != null && id.isNotEmpty) ? id : 'zdev-${++_idCounter}';
+    final existingIdx = _zoneDevices.indexWhere((d) => d.id == devId);
+    final existingSeen = existingIdx >= 0
+        ? _zoneDevices[existingIdx].lastSeenAt
+        : DateTime.now();
+    final device = ZoneDevice(
+      id: devId,
+      layoutId: layoutId,
+      name: name.trim(),
+      ipAddress: ipAddress.trim(),
+      mac: mac.trim().toLowerCase(),
+      kind: kind,
+      xM: xM,
+      yM: yM,
+      txPowerDbm: txPowerDbm,
+      pathLossN: pathLossN,
+      lastSeenAt: existingSeen,
+      isActive: isActive,
+    );
+    if (existingIdx >= 0) {
+      _zoneDevices[existingIdx] = device;
+    } else {
+      _zoneDevices.add(device);
+    }
+    _auditLog('zone_device_saved', 'Saved zone device ${device.name} (${device.ipAddress}).');
+    return device;
+  }
+
+  @override
+  Future<List<String>> campusCidrs() async => List.unmodifiable(_campusCidrs);
+
+  @override
+  Future<List<String>> updateCampusCidrs(List<String> cidrs) async {
+    _requireAdmin();
+    _campusCidrs = cidrs.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    _auditLog('campus_cidrs_updated', 'Updated campus CIDRs (${_campusCidrs.length}).');
+    return List.unmodifiable(_campusCidrs);
   }
 
   @override
