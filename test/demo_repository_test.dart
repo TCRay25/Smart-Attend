@@ -603,4 +603,97 @@ void main() {
       expect(appealed.appealReason, contains('Medical'));
     }
   });
+
+  test('Tasks A, B, C: extend_session, auto_close_expired_sessions, fixed zone devices, and RSSI trilateration', () async {
+    // Task B: Admin manages zone layouts, devices, and campus CIDRs
+    await repository.login(
+      identifier: 'admin@smartattend.edu',
+      password: 'admin123',
+    );
+    final layouts = await repository.zoneLayouts();
+    expect(layouts, isNotEmpty);
+    final devices = await repository.zoneDevices(layoutId: layouts.first.id);
+    expect(devices.where((d) => d.isOnline).length, greaterThanOrEqualTo(3));
+    expect(devices.where((d) => !d.isOnline).length, greaterThanOrEqualTo(1));
+
+    final updatedCidrs = await repository.updateCampusCidrs(['10.20.0.0/16']);
+    expect(updatedCidrs, ['10.20.0.0/16']);
+
+    // Task A & C: Teacher starts zone session, extends +10m, student trilaterates (x, y)
+    await repository.login(
+      identifier: 'teacher@smartattend.edu',
+      password: 'teacher123',
+    );
+    final course = (await repository.myCourses()).first;
+    final session = await repository.startZoneSession(
+      courseId: course.id,
+      zoneSize: ZoneSize.medium,
+      anchor: {
+        'latitude': 23.0225,
+        'longitude': 89.8266,
+        'gps_accuracy_m': 8.0,
+      },
+    );
+    final extended = await repository.extendSession(
+      sessionId: session.id,
+      extraMinutes: 10,
+    );
+    expect(extended.endsAt!.isAfter(session.endsAt!), isTrue);
+
+    // Student submits raw RSSI for 3 online fixed zone devices near center (6, 6)
+    await repository.login(identifier: '2021001', password: 'student123');
+    const secret = 'demo-secret-2021001';
+    final trilatPayload = <String, dynamic>{
+      'session_id': session.id,
+      'room_id': '',
+      'timestamp_ms': DateTime.now().millisecondsSinceEpoch,
+      'nonce': 'nonce-trilat-0001',
+      'latitude': 23.0225,
+      'longitude': 89.8266,
+      'gps_accuracy_m': 10.0,
+      'is_mock_location': false,
+      'wifi_samples': const [],
+      'device_rssi': [
+        {'device_id': 'zdev-1', 'mac': 'a4:c1:38:00:01:01', 'rssi': -77},
+        {'device_id': 'zdev-2', 'mac': 'a4:c1:38:00:01:02', 'rssi': -77},
+        {'device_id': 'zdev-3', 'mac': 'a4:c1:38:00:01:03', 'rssi': -75},
+      ],
+    };
+    final sig = Hmac(
+      sha256,
+      utf8.encode(secret),
+    ).convert(utf8.encode(canonicalJsonEncode(trilatPayload))).toString();
+
+    final res = await repository.submitRawPresenceProbe(
+      rawPayload: trilatPayload,
+      payloadSignature: sig,
+    );
+    expect(res.presenceState, DevicePresenceState.detected);
+    expect(res.status, AttendanceStatus.present);
+
+    // Teacher live roster includes computed (x, y) coordinates for live map
+    await repository.login(
+      identifier: 'teacher@smartattend.edu',
+      password: 'teacher123',
+    );
+    final roster = await repository.liveRoster(session.id);
+    final studentEntry = roster.entries.firstWhere(
+      (e) => e.studentCode == '2021001',
+    );
+    expect(studentEntry.computedXM, isNotNull);
+    expect(studentEntry.computedYM, isNotNull);
+
+    // Task A: Expired session auto-closes
+    final expired = await repository.startZoneSession(
+      courseId: course.id,
+      zoneSize: ZoneSize.small,
+      anchor: {'latitude': 23.0225, 'longitude': 89.8266},
+      startsAt: DateTime.now().subtract(const Duration(minutes: 60)),
+      endsAt: DateTime.now().subtract(const Duration(minutes: 1)),
+    );
+    final closedCount = await repository.autoCloseExpiredSessions();
+    expect(closedCount, greaterThanOrEqualTo(1));
+    final refreshedRoster = await repository.liveRoster(expired.id);
+    expect(refreshedRoster.session.isOpen, isFalse);
+  });
 }

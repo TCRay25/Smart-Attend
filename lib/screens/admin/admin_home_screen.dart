@@ -363,7 +363,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
             children: [
               _ActionTile(
                 icon: Icons.router_outlined,
-                color: primary,
+                color: context.colors.primary,
                 title: L10n.t('zone_devices', language),
                 subtitle:
                     'Register fixed BLE/Wi-Fi zone devices by IP, place on rectangle & campus CIDRs',
