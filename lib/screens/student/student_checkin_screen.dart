@@ -135,14 +135,33 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
       if (!mounted) return;
       setState(() => _capabilities = caps);
 
-      final probe = await app.indoorPositioning.captureProbe();
+      final baseProbe = await app.indoorPositioning.captureProbe();
+      final bleHit = await app.indoorPositioning.scanTeacherBeacon(
+        open.session.bleBeaconId,
+      );
+      final probe = IndoorProbePayload(
+        capturedAt: baseProbe.capturedAt,
+        latitude: baseProbe.latitude ?? (app.isDemo ? open.session.anchorLat : null),
+        longitude: baseProbe.longitude ?? (app.isDemo ? open.session.anchorLon : null),
+        gpsAccuracyM: baseProbe.gpsAccuracyM ?? (app.isDemo ? 10.0 : null),
+        isMockLocation: baseProbe.isMockLocation,
+        pressureHpa: baseProbe.pressureHpa,
+        connectedBssid: baseProbe.connectedBssid,
+        connectedSsid: baseProbe.connectedSsid,
+        connectedRssi: baseProbe.connectedRssi,
+        wifiSamples: baseProbe.wifiSamples,
+        bleRssi: (bleHit?['ble_rssi'] as num?)?.toInt(),
+        bleBeaconId: bleHit?['ble_beacon_id']?.toString() ??
+            open.session.bleBeaconId,
+        limitationNote: baseProbe.limitationNote,
+      );
       final room = open.room;
       Building? building;
       List<Room> siblingRooms = const [];
       List<RoomAccessPoint> floorAps = const [];
       final fingerprintsByRoom = <String, List<RoomWifiFingerprint>>{};
 
-      if (room != null) {
+      if (room != null && !open.session.isZoneSession) {
         final bldgs = await app.repository.buildings();
         building = bldgs.cast<Building?>().firstWhere(
           (b) => b?.id == room.buildingId,
@@ -160,14 +179,15 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
         }
       }
 
-      final evaluation = room == null
+      final evaluation = (open.session.isZoneSession || room == null)
           ? IndoorEvaluationResult(
               presenceState: DevicePresenceState.uncertain,
-              positioningMethod: 'uncalibrated',
-              confidenceScore: 0.2,
+              positioningMethod: 'zone_fusion',
+              confidenceScore: 0.0,
               explanation:
-                  'No digital classroom geometry is linked to this course yet. Routed to Teacher Review.',
+                  'Raw GPS, Wi-Fi, and BLE signals sent to server for teacher-zone verification.',
               signalSummary: {
+                if (probe.bleRssi != null) 'ble_rssi': probe.bleRssi,
                 if (probe.limitationNote.isNotEmpty)
                   'limitation_note': probe.limitationNote,
               },
@@ -309,10 +329,7 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
                         const SizedBox(height: 6),
                         Text(
                           'Room dimensions: ${room.widthM}m × ${room.lengthM}m × ${room.heightM}m · Mode: ${room.positioningMode}',
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 12,
-                          ),
+                          style: context.textTheme.bodySmall,
                         ),
                       ],
                     ],
@@ -340,42 +357,74 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
             _ResultCard(result: _result!, evaluation: _evaluation),
             const SizedBox(height: 14),
           ],
-          if (_open != null && _result == null) ...[
+          if (_open != null) ...[
+            const SizedBox(height: 8),
             Center(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                width: isDetectingLive ? 184 : 152,
-                height: isDetectingLive ? 184 : 152,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppColors.primary.withValues(alpha: 0.08),
-                  border: Border.all(
-                    color: AppColors.primary.withValues(alpha: 0.30),
-                    width: 2,
+              child: GestureDetector(
+                onTap: isDetectingLive ? null : _detectAndSubmit,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 280),
+                  width: isDetectingLive ? 196 : 176,
+                  height: isDetectingLive ? 196 : 176,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      colors: _result?.presenceState == DevicePresenceState.detected
+                          ? [AppColors.present, AppColors.primary]
+                          : context.tokens.heroGradient,
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    boxShadow: context.tokens.cardShadow,
                   ),
-                ),
-                child: Icon(
-                  isDetectingLive
-                      ? Icons.radar_rounded
-                      : Icons.my_location_rounded,
-                  size: 62,
-                  color: AppColors.primary,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (isDetectingLive)
+                        const SizedBox(
+                          width: 40,
+                          height: 40,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 3,
+                            color: Colors.white,
+                          ),
+                        )
+                      else
+                        Icon(
+                          _result?.presenceState == DevicePresenceState.detected
+                              ? Icons.verified_rounded
+                              : Icons.touch_app_rounded,
+                          size: 46,
+                          color: Colors.white,
+                        ),
+                      const SizedBox(height: 10),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Text(
+                          isDetectingLive
+                              ? L10n.t('loading', language)
+                              : L10n.t('give_attendance', language),
+                          textAlign: TextAlign.center,
+                          style: context.textTheme.titleMedium?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             Text(
               isDetectingLive
                   ? L10n.t('detecting_location', language)
-                  : 'Verify classroom presence to send your device probe',
+                  : (_result != null
+                        ? _result!.message
+                        : 'Tap Give Attendance to verify your presence inside the teacher zone.'),
               textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-            ),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: isDetectingLive ? null : _detectAndSubmit,
-              icon: const Icon(Icons.my_location_rounded),
-              label: Text(L10n.t('check_in_now', language)),
+              style: context.textTheme.bodySmall,
             ),
           ],
           const SizedBox(height: 16),
@@ -416,7 +465,7 @@ class _ResultCard extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 '${result.positioningMethod} · ${(result.confidenceScore * 100).round()}%',
-                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                style: context.textTheme.bodySmall,
               ),
               const Spacer(),
               TextButton(
@@ -434,7 +483,7 @@ class _ResultCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               evaluation!.explanation,
-              style: const TextStyle(color: AppColors.muted, fontSize: 12),
+              style: context.textTheme.bodySmall,
             ),
           ],
         ],

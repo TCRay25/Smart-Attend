@@ -201,12 +201,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                         ),
                       ),
                       if (user?.deviceStatus != DeviceStatus.approved) ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: AppSpacing.md),
                         InfoBanner(
                           message:
                               'Bind this phone before checking in. Attendance cannot be recorded from an unbound device.',
                           icon: Icons.phonelink_lock_rounded,
-                          color: AppColors.unknown,
+                          color: context.tokens.unknown,
                           action: TextButton(
                             onPressed: () => app.bindDevice(),
                             child: const Text('Bind'),
@@ -214,7 +214,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                         ),
                       ],
                       if (app.offlineCount > 0) ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: AppSpacing.md),
                         InkWell(
                           onTap: () {
                             Navigator.of(context).push(
@@ -223,20 +223,19 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                               ),
                             );
                           },
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: AppRadius.lgAll,
                           child: InfoBanner(
                             message:
                                 '${app.offlineCount} check-in proof(s) waiting to sync.',
                             icon: Icons.cloud_upload_outlined,
-                            color: AppColors.accent,
+                            color: context.colors.secondary,
                           ),
                         ),
                       ],
-                      const SizedBox(height: 20),
+                      const SizedBox(height: AppSpacing.xl),
                       Text(
                         L10n.t('my_courses', language),
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                        style: context.textTheme.titleMedium,
                       ),
                       const SizedBox(height: 10),
                       if (items.isEmpty)
@@ -323,95 +322,118 @@ class _CourseCard extends StatelessWidget {
     final summary = item.summary;
     final percentage = summary?.percentage ?? 0;
     final atRisk = summary?.atRisk ?? false;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primarySoft,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            course.code,
-                            style: const TextStyle(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12,
+    final tokens = context.tokens;
+    final primary = context.colors.primary;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: AppRadius.lgAll,
+        boxShadow: tokens.cardShadow,
+      ),
+      child: Material(
+        color: tokens.surfaceCard,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.lgAll,
+          side: BorderSide(color: tokens.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onOpen,
+          child: Padding(
+            padding: AppSpacing.card,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.primarySoft,
+                              borderRadius: AppRadius.smAll,
+                            ),
+                            child: Text(
+                              course.code,
+                              style: context.textTheme.labelMedium?.copyWith(
+                                color: primary,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          course.title,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
+                          const SizedBox(height: 6),
+                          Text(
+                            course.title,
+                            style: context.textTheme.titleMedium,
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  if (atRisk)
-                    const StatusPill(
-                      status: AttendanceStatus.absent,
-                      label: 'At risk',
-                    )
-                  else
-                    StatusPill(
-                      status: AttendanceStatus.present,
-                      label: Fmt.percent(percentage),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(99),
-                child: LinearProgressIndicator(
-                  value: (percentage / 100).clamp(0, 1),
-                  minHeight: 7,
-                  backgroundColor: AppColors.border,
-                  color: atRisk ? AppColors.absent : AppColors.present,
+                    if (atRisk)
+                      const StatusPill(
+                        status: AttendanceStatus.absent,
+                        label: 'At risk',
+                      )
+                    else
+                      StatusPill(
+                        status: AttendanceStatus.present,
+                        label: Fmt.percent(percentage),
+                      ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
+                const SizedBox(height: AppSpacing.md),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  child: LinearProgressIndicator(
+                    value: (percentage / 100).clamp(0, 1),
+                    minHeight: 7,
+                    backgroundColor: tokens.border,
+                    color: atRisk ? tokens.absent : tokens.present,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                if (summary != null) ...[
                   Text(
-                    '${summary?.presentCount ?? 0} ${L10n.t('present', language)} · ${summary?.absentCount ?? 0} ${L10n.t('absent', language)}',
-                    style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                  ),
-                  const Spacer(),
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    summary.examEligible
+                        ? '${L10n.t('exam_eligible', language)} · ${L10n.t('safe_misses', language)}: ${summary.safeMissesRemaining}'
+                        : '${L10n.t('exam_ineligible', language)} · ${L10n.t('classes_needed', language)}: ${summary.classesNeededForEligibility}',
+                    style: context.textTheme.labelSmall?.copyWith(
+                      color: summary.examEligible
+                          ? tokens.present
+                          : tokens.absent,
+                      fontWeight: FontWeight.w600,
                     ),
-                    onPressed: onCheckIn,
-                    icon: const Icon(
-                      Icons.my_location_rounded,
-                      size: 18,
-                    ),
-                    label: Text(L10n.t('check_in', language)),
                   ),
+                  const SizedBox(height: AppSpacing.sm),
                 ],
-              ),
-            ],
+                Row(
+                  children: [
+                    Text(
+                      '${summary?.presentCount ?? 0} ${L10n.t('present', language)} · ${summary?.absentCount ?? 0} ${L10n.t('absent', language)}',
+                      style: context.textTheme.bodySmall,
+                    ),
+                    const Spacer(),
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      onPressed: onCheckIn,
+                      icon: const Icon(
+                        Icons.my_location_rounded,
+                        size: 18,
+                      ),
+                      label: Text(L10n.t('check_in', language)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
