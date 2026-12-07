@@ -477,5 +477,79 @@ class L10n {
       AppLanguage.en: 'Open Check-in if you are in the classroom',
       AppLanguage.bn: 'আপনি ক্লাসরুমে থাকলে চেক-ইন খুলুন',
     },
+    'phone_registered': {
+      AppLanguage.en: 'This phone is registered ✓',
+      AppLanguage.bn: 'এই ফোনটি নিবন্ধিত আছে ✓',
+    },
+    'device_pending_banner': {
+      AppLanguage.en:
+          'This account is linked to another phone. Your request to use this phone has been sent to the admin.',
+      AppLanguage.bn:
+          'এই অ্যাকাউন্টটি অন্য একটি ফোনের সাথে যুক্ত। এই ফোনটি ব্যবহারের অনুরোধ অ্যাডমিনের কাছে পাঠানো হয়েছে।',
+    },
+    'device_binding_failed': {
+      AppLanguage.en: 'Could not register this phone.',
+      AppLanguage.bn: 'এই ফোনটি নিবন্ধন করা যায়নি।',
+    },
+    'location_permission_title': {
+      AppLanguage.en: 'Allow location for attendance',
+      AppLanguage.bn: 'উপস্থিতির জন্য লোকেশন অনুমতি দিন',
+    },
+    'location_permission_body': {
+      AppLanguage.en:
+          'Location and nearby Wi-Fi signal strength are used to mark attendance when you are in your classroom. It is used for class attendance only.',
+      AppLanguage.bn:
+          'আপনি ক্লাসরুমে থাকলে উপস্থিতি চিহ্নিত করতে লোকেশন এবং কাছাকাছি ওয়াই-ফাই সিগন্যাল ব্যবহার করা হয়। এটি শুধুমাত্র ক্লাস উপস্থিতির জন্যই ব্যবহৃত হয়।',
+    },
+    'allow': {
+      AppLanguage.en: 'Allow',
+      AppLanguage.bn: 'অনুমতি দিন',
+    },
+    'try_again': {
+      AppLanguage.en: 'Try again',
+      AppLanguage.bn: 'আবার চেষ্টা করুন',
+    },
+    'open_settings': {
+      AppLanguage.en: 'Open settings',
+      AppLanguage.bn: 'সেটিংস খুলুন',
+    },
+    'turn_on_location': {
+      AppLanguage.en: 'Turn on location',
+      AppLanguage.bn: 'লোকেশন চালু করুন',
+    },
+    'location_denied_once_hint': {
+      AppLanguage.en:
+          'Location permission is needed to verify you are inside your classroom during attendance.',
+      AppLanguage.bn:
+          'উপস্থিতির সময় আপনি ক্লাসরুমের ভেতরে আছেন তা যাচাই করতে লোকেশন অনুমতি প্রয়োজন।',
+    },
+    'location_permanently_denied_hint': {
+      AppLanguage.en:
+          'Location permission was permanently denied. Open app settings to allow location for Smart Attend.',
+      AppLanguage.bn:
+          'লোকেশন অনুমতি স্থায়ীভাবে বন্ধ করা হয়েছে। স্মার্ট অ্যাটেন্ডের জন্য অনুমতি দিতে অ্যাপ সেটিংস খুলুন।',
+    },
+    'location_service_off_hint': {
+      AppLanguage.en:
+          'Your phone Location switch is turned off. Turn on Location to continue.',
+      AppLanguage.bn:
+          'আপনার ফোনের লোকেশন সুইচ বন্ধ আছে। চালিয়ে যেতে লোকেশন চালু করুন।',
+    },
+    'location_permission_off': {
+      AppLanguage.en: 'Location permission is off',
+      AppLanguage.bn: 'লোকেশন অনুমতি বন্ধ আছে',
+    },
+    'location_permission_label': {
+      AppLanguage.en: 'Location permission',
+      AppLanguage.bn: 'লোকেশন অনুমতি',
+    },
+    'on_label': {
+      AppLanguage.en: 'On',
+      AppLanguage.bn: 'চালু',
+    },
+    'off_label': {
+      AppLanguage.en: 'Off',
+      AppLanguage.bn: 'বন্ধ',
+    },
   };
 }

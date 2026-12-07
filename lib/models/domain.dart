@@ -238,6 +238,8 @@ class AcademicTerm {
       AcademicTerm(id: _str(json['id']), name: _str(json['name']));
 }
 
+enum DeviceBindingState { bound, pendingApproval, failed }
+
 class AppUser {
   const AppUser({
     required this.id,
@@ -255,6 +257,7 @@ class AppUser {
     this.email = '',
     this.phone = '',
     this.deviceStatus = DeviceStatus.none,
+    this.locationConsentAt,
   });
 
   final String id;
@@ -272,6 +275,7 @@ class AppUser {
   final String email;
   final String phone;
   final DeviceStatus deviceStatus;
+  final DateTime? locationConsentAt;
 
   bool get isAdmin => role == UserRole.admin;
   bool get isTeacher => role == UserRole.teacher;
@@ -288,6 +292,7 @@ class AppUser {
     String? phone,
     String? semesterId,
     String? semesterName,
+    DateTime? locationConsentAt,
   }) {
     return AppUser(
       id: id,
@@ -305,6 +310,7 @@ class AppUser {
       email: email ?? this.email,
       phone: phone ?? this.phone,
       deviceStatus: deviceStatus ?? this.deviceStatus,
+      locationConsentAt: locationConsentAt ?? this.locationConsentAt,
     );
   }
 
@@ -328,6 +334,7 @@ class AppUser {
       email: _str(json['email']),
       phone: _str(json['phone']),
       deviceStatus: DeviceStatus.parse(_str(device['status'])),
+      locationConsentAt: _date(json['location_consent_at']),
     );
   }
 

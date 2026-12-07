@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../models/domain.dart';
 
@@ -138,6 +139,34 @@ class IndoorPositioningService extends ChangeNotifier {
           : HardwareCapabilities.fromJson(raw);
     } on PlatformException {
       return getCapabilities();
+    }
+  }
+
+  Future<bool> isLocationPermanentlyDenied() async {
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
+      return false;
+    }
+    try {
+      return await Permission.locationWhenInUse.isPermanentlyDenied;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openAppPermissionSettings() async {
+    try {
+      return await openAppSettings();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> openLocationSettings() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('openLocationSettings');
+    } on PlatformException {
+      // Ignore on unsupported devices.
     }
   }
 

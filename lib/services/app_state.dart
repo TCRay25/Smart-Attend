@@ -18,6 +18,8 @@ import 'integrity_service.dart';
 import 'offline_queue.dart';
 
 class AppState extends ChangeNotifier {
+  static const String locationConsentPrefsKey = 'location_consent_v1';
+
   AppState({
     required this.repository,
     required this.identity,
@@ -25,6 +27,11 @@ class AppState extends ChangeNotifier {
     required this.offlineQueue,
     required this.preferences,
     required this.indoorPositioning,
+    this.bindingRetryDelays = const [
+      Duration(seconds: 2),
+      Duration(seconds: 5),
+      Duration(seconds: 10),
+    ],
   });
 
   final AppRepository repository;
@@ -33,11 +40,14 @@ class AppState extends ChangeNotifier {
   final OfflineQueue offlineQueue;
   final SharedPreferences preferences;
   final IndoorPositioningService indoorPositioning;
+  final List<Duration> bindingRetryDelays;
   final Uuid _uuid = const Uuid();
 
   AppUser? _user;
   AppLanguage _language = AppLanguage.en;
   IndoorLocationConfig _indoorConfig = const IndoorLocationConfig();
+  DeviceBindingState _deviceBindingState = DeviceBindingState.bound;
+  HardwareCapabilities? _lastCapabilities;
   int _offlineCount = 0;
   bool _busy = false;
   bool _initialized = false;
@@ -45,12 +55,26 @@ class AppState extends ChangeNotifier {
   AppUser? get user => _user;
   AppLanguage get language => _language;
   IndoorLocationConfig get indoorConfig => _indoorConfig;
+  DeviceBindingState get deviceBindingState => _deviceBindingState;
+  HardwareCapabilities? get lastCapabilities => _lastCapabilities;
   int get offlineCount => _offlineCount;
   bool get busy => _busy;
   bool get initialized => _initialized;
   bool get isDemo => repository.isDemo;
   bool get isSignedIn => _user != null;
-  bool get canCheckIn => _user?.deviceStatus == DeviceStatus.approved;
+  bool get canCheckIn =>
+      _user?.deviceStatus == DeviceStatus.approved &&
+      _deviceBindingState == DeviceBindingState.bound;
+  bool get hasLocationConsent =>
+      preferences.getBool(locationConsentPrefsKey) == true ||
+      _user?.locationConsentAt != null;
+  bool get shouldShowPermissionIntro =>
+      (_user?.isStudent ?? false) && !hasLocationConsent;
+  bool get isLocationPermissionRevoked =>
+      hasLocationConsent &&
+      _lastCapabilities != null &&
+      _lastCapabilities!.locationSupported &&
+      !_lastCapabilities!.locationPermissionGranted;
 
   Future<void> initialize() async {
     if (_initialized) return;
@@ -71,6 +95,9 @@ class AppState extends ChangeNotifier {
       _user = await repository.restoreSession();
       if (_user != null) {
         await _ensureDeviceBinding();
+        if (_user!.isStudent) {
+          await refreshCapabilitiesSilently();
+        }
       }
     } catch (_) {
       _user = null;
@@ -107,6 +134,9 @@ class AppState extends ChangeNotifier {
         password: password,
       );
       await _ensureDeviceBinding();
+      if (_user?.isStudent == true) {
+        await refreshCapabilitiesSilently();
+      }
       _indoorConfig = await repository.indoorConfig();
       return _user!;
     } finally {
@@ -121,6 +151,8 @@ class AppState extends ChangeNotifier {
     indoorPositioning.stopDetection();
     await repository.logout();
     _user = null;
+    _deviceBindingState = DeviceBindingState.bound;
+    _lastCapabilities = null;
     _offlineCount = offlineQueue.count;
     notifyListeners();
   }
@@ -178,6 +210,31 @@ class AppState extends ChangeNotifier {
     );
   }
 
+  Future<void> refreshCapabilitiesSilently() async {
+    try {
+      _lastCapabilities = await indoorPositioning.getCapabilities();
+      notifyListeners();
+    } catch (_) {
+      // Ignore silent capability check errors.
+    }
+  }
+
+  Future<void> recordLocationConsent() async {
+    await preferences.setBool(locationConsentPrefsKey, true);
+    try {
+      final consentAt = await repository.recordLocationConsent();
+      if (_user != null) {
+        _user = _user!.copyWith(locationConsentAt: consentAt);
+      }
+    } catch (_) {
+      // Keep local consent flag even if offline; server sync can catch up later.
+    }
+    await refreshCapabilitiesSilently();
+    notifyListeners();
+  }
+
+  Future<void> ensureDeviceBinding() => _ensureDeviceBinding();
+
   Future<DeviceStatus> bindDevice() async {
     final profile = await identity.profile();
     final requestHash = sha256
@@ -192,6 +249,9 @@ class AppState extends ChangeNotifier {
       profile,
       integrityToken: integrityToken,
     );
+    _deviceBindingState = status == DeviceStatus.approved
+        ? DeviceBindingState.bound
+        : DeviceBindingState.pendingApproval;
     if (_user != null) {
       _user = _user!.copyWith(deviceStatus: status);
       notifyListeners();
@@ -202,12 +262,29 @@ class AppState extends ChangeNotifier {
   Future<void> _ensureDeviceBinding() async {
     final user = _user;
     if (user == null || !user.isStudent) return;
-    try {
-      final status = await bindDevice();
-      _user = _user?.copyWith(deviceStatus: status);
-    } catch (_) {
-      // Binding can be retried from Profile or the check-in screen.
+
+    final maxAttempts = 1 + bindingRetryDelays.length;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        final status = await bindDevice();
+        _deviceBindingState = status == DeviceStatus.approved
+            ? DeviceBindingState.bound
+            : DeviceBindingState.pendingApproval;
+        _user = _user?.copyWith(deviceStatus: status);
+        notifyListeners();
+        return;
+      } catch (_) {
+        if (attempt < bindingRetryDelays.length) {
+          final delay = bindingRetryDelays[attempt];
+          if (delay > Duration.zero) {
+            await Future<void>.delayed(delay);
+          }
+          if (_user == null) return;
+        }
+      }
     }
+    _deviceBindingState = DeviceBindingState.failed;
+    notifyListeners();
   }
 
   Future<PresentResult> submitRoomCheckIn({

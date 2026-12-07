@@ -12,7 +12,9 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult as BleScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -58,6 +60,13 @@ class MainActivity : FlutterActivity() {
                     "requestPermissions" -> requestIndoorPermissions(result)
                     "probeIndoorLocation" -> runIndoorProbe(result)
                     "isGoogleMapsConfigured" -> result.success(hasGoogleMapsKey())
+                    "openLocationSettings" -> {
+                        val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                        result.success(true)
+                    }
                     "startBleBeacon" -> {
                         val beaconId = call.argument<String>("beacon_id") ?: ""
                         startBleBeacon(beaconId, result)

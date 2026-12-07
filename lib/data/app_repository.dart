@@ -38,6 +38,7 @@ abstract class AppRepository {
     DeviceProfile profile, {
     String? integrityToken,
   });
+  Future<DateTime> recordLocationConsent();
 
   Future<List<Course>> myCourses();
   Future<Course> createCourse({

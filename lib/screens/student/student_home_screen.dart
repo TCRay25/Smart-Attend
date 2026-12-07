@@ -59,6 +59,11 @@ class _StudentHomeScreenState extends State<StudentHomeScreen>
       _recentTimer?.cancel();
     } else if (state == AppLifecycleState.resumed) {
       _appInForeground = true;
+      final app = context.read<AppState>();
+      if (app.deviceBindingState != DeviceBindingState.bound) {
+        unawaited(app.ensureDeviceBinding());
+      }
+      unawaited(app.refreshCapabilitiesSilently());
       _loadRecent();
       _syncRecentTimer();
     }
@@ -125,6 +130,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen>
   }
 
   Future<void> _refresh() async {
+    final app = context.read<AppState>();
+    await app.ensureDeviceBinding();
+    await app.refreshCapabilitiesSilently();
     setState(() => _future = _load());
     await _future;
   }
@@ -285,16 +293,37 @@ class _StudentHomeScreenState extends State<StudentHomeScreen>
                           ],
                         ),
                       ),
-                      if (user?.deviceStatus != DeviceStatus.approved) ...[
+                      if (app.deviceBindingState ==
+                          DeviceBindingState.pendingApproval) ...[
                         const SizedBox(height: AppSpacing.md),
                         InfoBanner(
-                          message:
-                              'Bind this phone before checking in. Attendance cannot be recorded from an unbound device.',
+                          message: L10n.t('device_pending_banner', language),
                           icon: Icons.phonelink_lock_rounded,
                           color: context.tokens.unknown,
+                        ),
+                      ] else if (app.deviceBindingState ==
+                          DeviceBindingState.failed) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        InfoBanner(
+                          message: L10n.t('device_binding_failed', language),
+                          icon: Icons.phonelink_erase_rounded,
+                          color: context.tokens.absent,
                           action: TextButton(
-                            onPressed: () => app.bindDevice(),
-                            child: const Text('Bind'),
+                            onPressed: () => app.ensureDeviceBinding(),
+                            child: Text(L10n.t('retry', language)),
+                          ),
+                        ),
+                      ],
+                      if (app.isLocationPermissionRevoked) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        InfoBanner(
+                          message: L10n.t('location_permission_off', language),
+                          icon: Icons.location_off_rounded,
+                          color: context.tokens.absent,
+                          action: TextButton(
+                            onPressed: () =>
+                                app.indoorPositioning.openAppPermissionSettings(),
+                            child: Text(L10n.t('open_settings', language)),
                           ),
                         ),
                       ],

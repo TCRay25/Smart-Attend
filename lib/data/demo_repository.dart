@@ -988,6 +988,14 @@ class DemoRepository implements AppRepository {
   }
 
   @override
+  Future<DateTime> recordLocationConsent() async {
+    final user = _requireUser();
+    final now = user.locationConsentAt ?? DateTime.now();
+    _users[user.id] = user.copyWith(locationConsentAt: now);
+    return now;
+  }
+
+  @override
   Future<DeviceStatus> bindDevice(
     DeviceProfile profile, {
     String? integrityToken,

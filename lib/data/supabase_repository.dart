@@ -283,6 +283,16 @@ class SupabaseRepository implements AppRepository {
   }
 
   @override
+  Future<DateTime> recordLocationConsent() async {
+    try {
+      final result = await _client.rpc('record_location_consent');
+      return DateTime.tryParse(result.toString())?.toLocal() ?? DateTime.now();
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
   Future<DeviceStatus> bindDevice(
     DeviceProfile profile, {
     String? integrityToken,

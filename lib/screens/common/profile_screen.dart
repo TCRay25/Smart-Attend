@@ -6,7 +6,6 @@ import '../../core/theme.dart';
 import '../../models/domain.dart';
 import '../../services/app_state.dart';
 import '../auth/login_screen.dart';
-import 'device_binding_screen.dart';
 import 'offline_queue_screen.dart';
 import 'widgets.dart';
 
@@ -205,30 +204,88 @@ class ProfileBody extends StatelessWidget {
           SectionCard(
             title: L10n.t('device', language),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                InfoBanner(
-                  message: user.deviceStatus == DeviceStatus.approved
-                      ? 'This phone is bound to your account. Changing phones requires Admin approval.'
-                      : 'Bind this phone before verifying room attendance.',
-                  icon: user.deviceStatus == DeviceStatus.approved
-                      ? Icons.phonelink_lock_rounded
-                      : Icons.warning_amber_rounded,
-                  color: user.deviceStatus == DeviceStatus.approved
-                      ? AppColors.present
-                      : AppColors.unknown,
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const DeviceBindingScreen(),
+                if (app.deviceBindingState == DeviceBindingState.bound)
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.verified_outlined,
+                        size: 18,
+                        color: AppColors.present,
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.smartphone_rounded),
-                  label: Text(L10n.t('bind_device', language)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          L10n.t('phone_registered', language),
+                          style: context.textTheme.bodyMedium?.copyWith(
+                            color: AppColors.present,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else if (app.deviceBindingState ==
+                    DeviceBindingState.pendingApproval)
+                  InfoBanner(
+                    message: L10n.t('device_pending_banner', language),
+                    icon: Icons.phonelink_lock_rounded,
+                    color: AppColors.unknown,
+                  )
+                else
+                  InfoBanner(
+                    message: L10n.t('device_binding_failed', language),
+                    icon: Icons.phonelink_erase_rounded,
+                    color: AppColors.absent,
+                    action: TextButton(
+                      onPressed: () => app.ensureDeviceBinding(),
+                      child: Text(L10n.t('retry', language)),
+                    ),
+                  ),
+                const Divider(height: 20),
+                Row(
+                  children: [
+                    Icon(
+                      app.isLocationPermissionRevoked
+                          ? Icons.location_off_rounded
+                          : Icons.location_on_outlined,
+                      size: 18,
+                      color: app.isLocationPermissionRevoked
+                          ? AppColors.absent
+                          : AppColors.present,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${L10n.t('location_permission_label', language)}: '
+                        '${app.isLocationPermissionRevoked ? L10n.t('off_label', language) : L10n.t('on_label', language)}',
+                        style: context.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (app.isLocationPermissionRevoked)
+                      TextButton(
+                        onPressed: () =>
+                            app.indoorPositioning.openAppPermissionSettings(),
+                        child: Text(L10n.t('open_settings', language)),
+                      ),
+                  ],
                 ),
+                if (app.isLocationPermissionRevoked) ...[
+                  const SizedBox(height: 8),
+                  InfoBanner(
+                    message: L10n.t('location_permission_off', language),
+                    icon: Icons.location_off_rounded,
+                    color: AppColors.absent,
+                    action: TextButton(
+                      onPressed: () =>
+                          app.indoorPositioning.openAppPermissionSettings(),
+                      child: Text(L10n.t('open_settings', language)),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

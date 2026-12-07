@@ -9,6 +9,7 @@ import '../../core/localization.dart';
 import '../../core/theme.dart';
 import '../../models/domain.dart';
 import '../../services/app_state.dart';
+import '../../services/indoor_positioning_service.dart';
 import '../common/widgets.dart';
 
 class StudentCheckInScreen extends StatefulWidget {
@@ -27,14 +28,20 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
   PresentResult? _result;
   bool _loading = true;
   bool _detecting = false;
-  bool _consentGranted = false;
   String? _error;
   Timer? _windowMonitorTimer;
+  IndoorPositioningService? _positioning;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _positioning = context.read<AppState>().indoorPositioning;
   }
 
   Future<void> _load() async {
@@ -50,7 +57,6 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
       setState(() {
         _open = open;
         _capabilities = caps;
-        _consentGranted = caps.locationPermissionGranted;
         _loading = false;
       });
     } catch (error) {
@@ -68,59 +74,16 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
     final app = context.read<AppState>();
 
     if (!app.canCheckIn) {
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Device not approved'),
-          content: const Text(
-            'Bind this phone from your Profile first. An admin may need to approve the change.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                Navigator.pop(context);
-                try {
-                  await app.bindDevice();
-                } catch (error) {
-                  if (context.mounted) await showError(context, error);
-                }
-              },
-              child: const Text('Bind'),
-            ),
-          ],
-        ),
-      );
-      return;
+      await app.ensureDeviceBinding();
+      if (!mounted || !app.canCheckIn) return;
     }
 
-    if (!_consentGranted) {
-      final agreed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Location Consent Required'),
-          content: Text(
-            'To verify your presence inside Room ${open.room?.code ?? widget.course.room}, '
-            'this app will read Wi-Fi RTT/AP signals and coarse location only during this active '
-            'attendance check. Location is never tracked outside attendance sessions.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Decline'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Allow & Detect'),
-            ),
-          ],
-        ),
-      );
-      if (agreed != true) return;
-      setState(() => _consentGranted = true);
+    final currentCaps = await app.indoorPositioning.getCapabilities();
+    if (!mounted) return;
+    setState(() => _capabilities = currentCaps);
+    if (currentCaps.locationSupported && !currentCaps.locationPermissionGranted) {
+      await app.refreshCapabilitiesSilently();
+      return;
     }
 
     setState(() {
@@ -131,10 +94,6 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
     });
 
     try {
-      final caps = await app.indoorPositioning.requestPermissions();
-      if (!mounted) return;
-      setState(() => _capabilities = caps);
-
       final baseProbe = await app.indoorPositioning.captureProbe();
       final bleHit = await app.indoorPositioning.scanTeacherBeacon(
         open.session.bleBeaconId,
@@ -237,9 +196,11 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
       const Duration(seconds: 15),
       (_) {
         final open = _open;
+        final app = context.read<AppState>();
         if (!mounted ||
             open == null ||
-            !_consentGranted ||
+            !app.hasLocationConsent ||
+            app.isLocationPermissionRevoked ||
             _detecting ||
             _result?.presenceState == DevicePresenceState.detected) {
           _windowMonitorTimer?.cancel();
@@ -258,7 +219,7 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
   @override
   void dispose() {
     _windowMonitorTimer?.cancel();
-    context.read<AppState>().indoorPositioning.stopDetection();
+    _positioning?.stopDetection();
     super.dispose();
   }
 
@@ -357,11 +318,52 @@ class _StudentCheckInScreenState extends State<StudentCheckInScreen> {
             _ResultCard(result: _result!, evaluation: _evaluation),
             const SizedBox(height: 14),
           ],
+          if (app.deviceBindingState == DeviceBindingState.pendingApproval) ...[
+            InfoBanner(
+              message: L10n.t('device_pending_banner', language),
+              icon: Icons.phonelink_lock_rounded,
+              color: context.tokens.unknown,
+            ),
+            const SizedBox(height: 12),
+          ] else if (app.deviceBindingState == DeviceBindingState.failed) ...[
+            InfoBanner(
+              message: L10n.t('device_binding_failed', language),
+              icon: Icons.phonelink_erase_rounded,
+              color: context.tokens.absent,
+              action: TextButton(
+                onPressed: () => app.ensureDeviceBinding(),
+                child: Text(L10n.t('retry', language)),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (app.isLocationPermissionRevoked ||
+              (_capabilities != null &&
+                  _capabilities!.locationSupported &&
+                  !_capabilities!.locationPermissionGranted)) ...[
+            InfoBanner(
+              message: L10n.t('location_permission_off', language),
+              icon: Icons.location_off_rounded,
+              color: context.tokens.absent,
+              action: TextButton(
+                onPressed: () => app.indoorPositioning.openAppPermissionSettings(),
+                child: Text(L10n.t('open_settings', language)),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (_open != null) ...[
             const SizedBox(height: 8),
             Center(
               child: GestureDetector(
-                onTap: isDetectingLive ? null : _detectAndSubmit,
+                onTap: (isDetectingLive ||
+                        !app.canCheckIn ||
+                        app.isLocationPermissionRevoked ||
+                        (_capabilities != null &&
+                            _capabilities!.locationSupported &&
+                            !_capabilities!.locationPermissionGranted))
+                    ? null
+                    : _detectAndSubmit,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 280),
                   width: isDetectingLive ? 196 : 176,
