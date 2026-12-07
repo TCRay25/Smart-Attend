@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import '../config/app_config.dart';
 import '../core/app_exception.dart';
 import '../core/canonical_json.dart';
 import '../core/csv_parser.dart';
@@ -1968,6 +1969,35 @@ class DemoRepository implements AppRepository {
   ) async {
     final summary = await studentCourseSummary(courseId);
     return summary.sessions;
+  }
+
+  @override
+  Future<List<TodayPresentRecord>> studentTodayPresent() async {
+    final user = _requireUser();
+    final bounds = AppConfig.institutionTodayBoundsUtc();
+    final items = <TodayPresentRecord>[];
+    for (final session in _sessions) {
+      final status = _attendance[session.id]?[user.id];
+      if (status != AttendanceStatus.present) continue;
+      final markedAt = _markedAt[session.id]?[user.id] ?? session.startsAt;
+      final utc = markedAt.toUtc();
+      if (utc.isBefore(bounds.startUtc) || !utc.isBefore(bounds.endUtc)) {
+        continue;
+      }
+      final course = _course(session.courseId);
+      items.add(
+        TodayPresentRecord(
+          sessionId: session.id,
+          courseId: course.id,
+          courseCode: course.code,
+          courseTitle: course.title,
+          markedAt: markedAt,
+          method: _methods[session.id]?[user.id] ?? 'zone_fusion',
+        ),
+      );
+    }
+    items.sort((a, b) => b.markedAt.compareTo(a.markedAt));
+    return items;
   }
 
   IndoorEvaluationResult _evaluateDemoZoneProbe({

@@ -39,4 +39,29 @@ class AppConfig {
   static bool get demoMode => _forceDemo || !hasSupabase;
 
   static bool get hasPlayIntegrity => playIntegrityCloudProjectNumber > 0;
+
+  /// Returns UTC [start, end) bounds for "today" in the configured institution
+  /// timezone (defaults to Asia/Dhaka = UTC+06:00).
+  static ({DateTime startUtc, DateTime endUtc}) institutionTodayBoundsUtc([
+    DateTime? nowUtc,
+  ]) {
+    final offset = _timezoneOffset(timezone);
+    final utcNow = (nowUtc ?? DateTime.now()).toUtc();
+    final instNow = utcNow.add(offset);
+    final instStart = DateTime.utc(instNow.year, instNow.month, instNow.day);
+    final startUtc = instStart.subtract(offset);
+    return (startUtc: startUtc, endUtc: startUtc.add(const Duration(days: 1)));
+  }
+
+  static Duration _timezoneOffset(String tz) {
+    switch (tz.trim().toLowerCase()) {
+      case 'asia/dhaka':
+        return const Duration(hours: 6);
+      case 'utc':
+      case 'etc/utc':
+        return Duration.zero;
+      default:
+        return DateTime.now().timeZoneOffset;
+    }
+  }
 }

@@ -60,11 +60,13 @@ class SmartNavItem {
     required this.icon,
     required this.selectedIcon,
     required this.label,
+    this.showBadge = false,
   });
 
   final IconData icon;
   final IconData selectedIcon;
   final String label;
+  final bool showBadge;
 }
 
 class SmartBottomNavBar extends StatelessWidget {
@@ -140,10 +142,32 @@ class _SmartNavTab extends StatelessWidget {
               color: selected ? tokens.primarySoft : Colors.transparent,
               borderRadius: AppRadius.smAll,
             ),
-            child: Icon(
-              selected ? item.selectedIcon : item.icon,
-              size: 21,
-              color: color,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  selected ? item.selectedIcon : item.icon,
+                  size: 21,
+                  color: color,
+                ),
+                if (item.showBadge)
+                  Positioned(
+                    right: -4,
+                    top: -2,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: AppColors.calendarPresent,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: tokens.surfaceCard,
+                          width: 1.2,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 3),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -22,11 +24,52 @@ class StudentHomeScreen extends StatefulWidget {
 class _StudentHomeScreenState extends State<StudentHomeScreen> {
   int _tabIndex = 0;
   late Future<List<_StudentCourse>> _future;
+  List<TodayPresentRecord> _todayPresent = const [];
+  bool _loadingRecent = false;
+  bool _hasUnreadRecent = false;
+  int _seenRecentCount = 0;
+  Timer? _recentTimer;
 
   @override
   void initState() {
     super.initState();
     _future = _load();
+    _loadRecent(initial: true);
+    _recentTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) {
+        if (mounted) _loadRecent();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _recentTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadRecent({bool initial = false}) async {
+    if (_loadingRecent) return;
+    _loadingRecent = true;
+    try {
+      final list = await context.read<AppState>().repository.studentTodayPresent();
+      if (!mounted) return;
+      setState(() {
+        if (initial) {
+          _seenRecentCount = list.length;
+        } else if (_tabIndex != 1 && list.length > _seenRecentCount) {
+          _hasUnreadRecent = true;
+        } else if (_tabIndex == 1) {
+          _seenRecentCount = list.length;
+          _hasUnreadRecent = false;
+        }
+        _todayPresent = list;
+        _loadingRecent = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingRecent = false);
+    }
   }
 
   Future<List<_StudentCourse>> _load() async {
@@ -57,6 +100,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
     final titles = [
       L10n.t('student_panel', language),
+      L10n.t('recent', language),
       L10n.t('profile', language),
     ];
 
@@ -65,13 +109,15 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         title: Text(titles[_tabIndex]),
         actions: [
           const LanguageToggleChip(),
-          if (_tabIndex != 1)
-            ProfileIconButton(onTap: () => setState(() => _tabIndex = 1)),
+          if (_tabIndex != 2)
+            ProfileIconButton(onTap: () => setState(() => _tabIndex = 2)),
           const SizedBox(width: 6),
         ],
       ),
-      body: _tabIndex == 1
+      body: _tabIndex == 2
           ? const ProfileBody()
+          : _tabIndex == 1
+          ? _buildRecentTab(language)
           : RefreshIndicator(
               onRefresh: _refresh,
               child: FutureBuilder<List<_StudentCourse>>(
@@ -278,7 +324,16 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             ),
       bottomNavigationBar: SmartBottomNavBar(
         selectedIndex: _tabIndex,
-        onSelected: (idx) => setState(() => _tabIndex = idx),
+        onSelected: (idx) {
+          setState(() {
+            _tabIndex = idx;
+            if (idx == 1) {
+              _hasUnreadRecent = false;
+              _seenRecentCount = _todayPresent.length;
+            }
+          });
+          if (idx == 1) _loadRecent();
+        },
         items: [
           SmartNavItem(
             icon: Icons.menu_book_outlined,
@@ -286,10 +341,103 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             label: L10n.t('my_courses', language),
           ),
           SmartNavItem(
+            icon: Icons.notifications_none_rounded,
+            selectedIcon: Icons.notifications_rounded,
+            label: L10n.t('recent', language),
+            showBadge: _hasUnreadRecent,
+          ),
+          SmartNavItem(
             icon: Icons.person_outline_rounded,
             selectedIcon: Icons.person_rounded,
             label: L10n.t('profile', language),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRecentTab(AppLanguage language) {
+    final tokens = context.tokens;
+    return RefreshIndicator(
+      onRefresh: () => _loadRecent(),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        children: [
+          Text(
+            L10n.t('today_present_feed', language),
+            style: context.textTheme.titleMedium,
+          ),
+          const SizedBox(height: 12),
+          if (_todayPresent.isEmpty)
+            EmptyState(
+              icon: Icons.notifications_none_rounded,
+              message: L10n.t('no_present_today', language),
+            )
+          else
+            ..._todayPresent.map((rec) {
+              final timeStr = Fmt.time(rec.markedAt);
+              final courseLabel = rec.courseTitle.isNotEmpty
+                  ? '${rec.courseCode} · ${rec.courseTitle}'
+                  : rec.courseCode;
+              final feedLine = language == AppLanguage.bn
+                  ? 'আপনি $timeStr-এ $courseLabel ক্লাসে উপস্থিত চিহ্নিত হয়েছেন'
+                  : 'You were marked Present in $courseLabel at $timeStr';
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: SectionCard(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AppColors.calendarPresent.withValues(
+                            alpha: 0.12,
+                          ),
+                          borderRadius: AppRadius.mdAll,
+                        ),
+                        child: const Icon(
+                          Icons.check_circle_rounded,
+                          color: AppColors.calendarPresent,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              courseLabel,
+                              style: context.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              feedLine,
+                              style: context.textTheme.bodySmall?.copyWith(
+                                color: tokens.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              timeStr,
+                              style: context.textTheme.labelSmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
         ],
       ),
     );

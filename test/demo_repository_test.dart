@@ -695,5 +695,11 @@ void main() {
     expect(closedCount, greaterThanOrEqualTo(1));
     final refreshedRoster = await repository.liveRoster(expired.id);
     expect(refreshedRoster.session.isOpen, isFalse);
+
+    // Task 3: studentTodayPresent returns today's Present records newest first
+    await repository.login(identifier: '2021001', password: 'student123');
+    final todayPresent = await repository.studentTodayPresent();
+    expect(todayPresent, isNotEmpty);
+    expect(todayPresent.first.courseCode, course.code);
   });
 }

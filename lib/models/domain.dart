@@ -1684,6 +1684,24 @@ class StudentSessionStatus {
       );
 }
 
+class TodayPresentRecord {
+  const TodayPresentRecord({
+    required this.sessionId,
+    required this.courseId,
+    required this.courseCode,
+    required this.courseTitle,
+    required this.markedAt,
+    this.method = '',
+  });
+
+  final String sessionId;
+  final String courseId;
+  final String courseCode;
+  final String courseTitle;
+  final DateTime markedAt;
+  final String method;
+}
+
 class ZoneLayout {
   const ZoneLayout({
     required this.id,

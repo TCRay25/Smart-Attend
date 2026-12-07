@@ -125,7 +125,12 @@ void main() {
     expect(find.text('Settings'), findsNothing);
     expect(find.textContaining('GSTU'), findsNothing);
     expect(find.text('My courses'), findsWidgets);
+    expect(find.text('Recent'), findsWidgets);
     expect(find.text('Check in'), findsWidgets);
+
+    await tester.tap(find.text('Recent').last);
+    await tester.pumpAndSettle();
+    expect(find.text("Today's Present Classes"), findsOneWidget);
 
     await tester.tap(find.text('Profile').last);
     await tester.pumpAndSettle();

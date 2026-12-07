@@ -758,6 +758,43 @@ class SupabaseRepository implements AppRepository {
   }
 
   @override
+  Future<List<TodayPresentRecord>> studentTodayPresent() async {
+    try {
+      final uid = _client.auth.currentUser?.id;
+      if (uid == null) return const [];
+      final bounds = AppConfig.institutionTodayBoundsUtc();
+      final rows = await _client
+          .from('attendance_records')
+          .select(
+            'marked_at, method, status, class_sessions!inner(id, course_id, courses!inner(id, code, title))',
+          )
+          .eq('student_id', uid)
+          .eq('status', 'present')
+          .gte('marked_at', bounds.startUtc.toIso8601String())
+          .lt('marked_at', bounds.endUtc.toIso8601String())
+          .order('marked_at', ascending: false);
+
+      return _list(rows).map((row) {
+        final session = _map(row['class_sessions']);
+        final course = _map(session['courses']);
+        return TodayPresentRecord(
+          sessionId: (session['id'] ?? '').toString(),
+          courseId: (course['id'] ?? session['course_id'] ?? '').toString(),
+          courseCode: (course['code'] ?? '').toString(),
+          courseTitle: (course['title'] ?? '').toString(),
+          markedAt:
+              DateTime.tryParse(row['marked_at']?.toString() ?? '')
+                  ?.toLocal() ??
+              DateTime.now(),
+          method: (row['method'] ?? '').toString(),
+        );
+      }).toList();
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
   Future<List<ZoneLayout>> zoneLayouts() async {
     try {
       final rows = await _client
