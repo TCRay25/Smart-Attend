@@ -334,7 +334,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
         sessionId: session.id,
         studentId: entry.studentId,
         status: target,
-        reason: 'One-tap teacher override',
+        reason: 'Marked by teacher',
       );
       await _loadRoster(silent: true);
     } catch (e) {
@@ -504,45 +504,6 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
           content: Text('Attendance finalized (Present / Absent saved).'),
         ),
       );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _busy = false);
-      await showError(context, e);
-    }
-  }
-
-  Future<void> _manualMark(RosterEntry entry) async {
-    final session = _session;
-    if (session == null) return;
-
-    final currentStatus = _confirmedPresentIds.contains(entry.studentId)
-        ? AttendanceStatus.present
-        : (entry.status ?? AttendanceStatus.absent);
-
-    final result = await showDialog<_ManualMarkResult>(
-      context: context,
-      builder: (context) =>
-          _ManualMarkDialog(entry: entry, initialStatus: currentStatus),
-    );
-    if (result == null || !mounted) return;
-
-    setState(() => _busy = true);
-    try {
-      await context.read<AppState>().repository.manualMark(
-        sessionId: session.id,
-        studentId: entry.studentId,
-        status: result.status,
-        reason: result.reason,
-      );
-      _touchedIds.add(entry.studentId);
-      if (result.status == AttendanceStatus.present) {
-        _confirmedPresentIds.add(entry.studentId);
-      } else {
-        _confirmedPresentIds.remove(entry.studentId);
-      }
-      if (!mounted) return;
-      setState(() => _busy = false);
-      await _loadRoster(silent: true);
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -1149,9 +1110,6 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                         onToggleConfirmed: isPreview || !isOpen
                             ? null
                             : (checked) => _quickOverride(entry, checked),
-                        onManualMark: isPreview || !isOpen
-                            ? null
-                            : () => _manualMark(entry),
                       ),
                     ),
                   const SizedBox(height: 20),
@@ -1180,9 +1138,6 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                         onToggleConfirmed: isPreview || !isOpen
                             ? null
                             : (checked) => _quickOverride(entry, checked),
-                        onManualMark: isPreview || !isOpen
-                            ? null
-                            : () => _manualMark(entry),
                       ),
                     ),
                   const SizedBox(height: 20),
@@ -1211,9 +1166,6 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                         onToggleConfirmed: isPreview || !isOpen
                             ? null
                             : (checked) => _quickOverride(entry, checked),
-                        onManualMark: isPreview || !isOpen
-                            ? null
-                            : () => _manualMark(entry),
                       ),
                     ),
                   const SizedBox(height: 20),
@@ -1242,9 +1194,6 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                         onToggleConfirmed: isPreview || !isOpen
                             ? null
                             : (checked) => _quickOverride(entry, checked),
-                        onManualMark: isPreview || !isOpen
-                            ? null
-                            : () => _manualMark(entry),
                       ),
                     ),
                 ],
@@ -1546,7 +1495,6 @@ class _StudentPresenceTile extends StatelessWidget {
     required this.isOpen,
     required this.isConfirmedPresent,
     this.onToggleConfirmed,
-    this.onManualMark,
   });
 
   final RosterEntry entry;
@@ -1554,7 +1502,6 @@ class _StudentPresenceTile extends StatelessWidget {
   final bool isOpen;
   final bool isConfirmedPresent;
   final ValueChanged<bool>? onToggleConfirmed;
-  final VoidCallback? onManualMark;
 
   @override
   Widget build(BuildContext context) {
@@ -1632,98 +1579,8 @@ class _StudentPresenceTile extends StatelessWidget {
                         ],
                       )
                     : StatusPill(status: entry.status)),
-          onTap: isOpen ? onManualMark : null,
         ),
       ),
-    );
-  }
-}
-
-class _ManualMarkResult {
-  const _ManualMarkResult(this.status, this.reason);
-
-  final AttendanceStatus status;
-  final String reason;
-}
-
-class _ManualMarkDialog extends StatefulWidget {
-  const _ManualMarkDialog({required this.entry, required this.initialStatus});
-
-  final RosterEntry entry;
-  final AttendanceStatus initialStatus;
-
-  @override
-  State<_ManualMarkDialog> createState() => _ManualMarkDialogState();
-}
-
-class _ManualMarkDialogState extends State<_ManualMarkDialog> {
-  late AttendanceStatus _status;
-  final _reason = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    _status = widget.initialStatus;
-  }
-
-  @override
-  void dispose() {
-    _reason.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.entry.name),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'ID: ${widget.entry.studentCode}',
-            style: context.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 14),
-          SegmentedButton<AttendanceStatus>(
-            segments: const [
-              ButtonSegment(
-                value: AttendanceStatus.present,
-                label: Text('Present'),
-                icon: Icon(Icons.check_circle_outline_rounded),
-              ),
-              ButtonSegment(
-                value: AttendanceStatus.absent,
-                label: Text('Absent'),
-                icon: Icon(Icons.cancel_outlined),
-              ),
-            ],
-            selected: {_status},
-            onSelectionChanged: (set) => setState(() => _status = set.first),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _reason,
-            decoration: const InputDecoration(
-              labelText: 'Reason (optional)',
-              hintText: 'e.g., Verified physically in seat',
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(
-            context,
-            _ManualMarkResult(_status, _reason.text.trim()),
-          ),
-          child: const Text('Save'),
-        ),
-      ],
     );
   }
 }
