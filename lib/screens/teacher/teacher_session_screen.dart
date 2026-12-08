@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../core/formatters.dart';
 import '../../core/localization.dart';
@@ -46,6 +50,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
   DateTime? _customEndTime;
   ZoneSize _zoneSize = ZoneSize.medium;
   bool _bleActive = false;
+  String? _captureProgress;
   DateTime? _lastAnchorAt;
   double? _anchorLat;
   double? _anchorLon;
@@ -111,7 +116,21 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
     _anchorRefreshTimer?.cancel();
     _countdownTimer?.cancel();
     _positioning?.stopBleBeacon();
+    _setWakelock(false);
     super.dispose();
+  }
+
+  Future<void> _setWakelock(bool enable) async {
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
+    try {
+      if (enable) {
+        await WakelockPlus.enable();
+      } else {
+        await WakelockPlus.disable();
+      }
+    } catch (_) {
+      // Ignore on unsupported platforms.
+    }
   }
 
   Future<void> _initialize() async {
@@ -139,6 +158,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
         await _loadRoster();
         if (_session!.isOpen) {
           _startCountdownTimer();
+          _setWakelock(true);
           if (_session!.isZoneSession) {
             _startAnchorRefreshTimer();
           }
@@ -234,23 +254,36 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
 
   void _startAnchorRefreshTimer() {
     _anchorRefreshTimer?.cancel();
-    // Refresh teacher anchor every 2.5 minutes while session is open.
+    // Refresh teacher anchor every 2 minutes while session is open.
     _anchorRefreshTimer = Timer.periodic(
-      const Duration(seconds: 150),
+      const Duration(minutes: 2),
       (_) => _refreshAnchor(silent: true),
     );
   }
 
-  Future<Map<String, dynamic>> _captureTeacherAnchor() async {
+  Future<Map<String, dynamic>> _captureTeacherAnchor({
+    bool showProgress = false,
+  }) async {
     final app = context.read<AppState>();
     await app.indoorPositioning.requestPermissions();
-    final probe = await app.indoorPositioning.captureProbe();
+    final raw = await app.indoorPositioning.captureZoneAnchor(
+      onProgress: showProgress
+          ? (msg) {
+              if (mounted) setState(() => _captureProgress = msg);
+            }
+          : null,
+    );
     return {
-      'latitude': probe.latitude ?? 23.0225,
-      'longitude': probe.longitude ?? 89.8266,
-      'gps_accuracy_m': probe.gpsAccuracyM ?? 12.0,
-      'wifi_samples': probe.wifiSamples.map((s) => s.toJson()).toList(),
+      'lat': raw['lat'] ?? 23.0225,
+      'lon': raw['lon'] ?? 89.8266,
+      'accuracy': raw['accuracy'] ?? 12.0,
+      'latitude': raw['latitude'] ?? 23.0225,
+      'longitude': raw['longitude'] ?? 89.8266,
+      'gps_accuracy_m': raw['gps_accuracy_m'] ?? 12.0,
+      'wifi': raw['wifi'] ?? const [],
+      'wifi_samples': raw['wifi_samples'] ?? const [],
       'zone_radius_m': _zoneSize.defaultRadiusM,
+      'demo_moving_dots': app.repository.isDemo,
     };
   }
 
@@ -439,9 +472,11 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
   }
 
   Future<void> _startAttendance() async {
+    final lang = context.read<AppState>().language;
     setState(() {
       _busy = true;
       _error = null;
+      _captureProgress = L10n.t('capturing_gps_anchor', lang);
     });
     try {
       final app = context.read<AppState>();
@@ -450,7 +485,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
       final endsAt = (_customEndTime != null && _customEndTime!.isAfter(now))
           ? _customEndTime!
           : now.add(Duration(minutes: _windowMinutes));
-      final anchor = await _captureTeacherAnchor();
+      final anchor = await _captureTeacherAnchor(showProgress: true);
       final started = await repo.startZoneSession(
         courseId: widget.course.id,
         zoneSize: _zoneSize,
@@ -462,6 +497,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
       final bleStarted = await app.indoorPositioning.startBleBeacon(
         started.bleBeaconId ?? started.id,
       );
+      await _setWakelock(true);
       if (!mounted) return;
       setState(() {
         _session = started;
@@ -470,6 +506,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
         _anchorLat = started.anchorLat;
         _anchorLon = started.anchorLon;
         _anchorWifiCount = (anchor['wifi_samples'] as List? ?? const []).length;
+        _captureProgress = null;
         _busy = false;
       });
       await _loadRoster();
@@ -478,7 +515,10 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
       _startCountdownTimer();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _busy = false);
+      setState(() {
+        _captureProgress = null;
+        _busy = false;
+      });
       await showError(context, e);
     }
   }
@@ -529,6 +569,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
       _pollTimer?.cancel();
       _anchorRefreshTimer?.cancel();
       await context.read<AppState>().indoorPositioning.stopBleBeacon();
+      await _setWakelock(false);
       setState(() {
         _session = finalized;
         _bleActive = false;
@@ -917,26 +958,97 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
                   if (isPreview) ...[
                     SectionCard(
                       title: L10n.t('zone_size', lang),
-                      subtitle:
-                          'Set proximity radius around your phone (GPS + Wi-Fi + BLE beacon).',
-                      child: SegmentedButton<ZoneSize>(
-                        segments: [
-                          ButtonSegment(
-                            value: ZoneSize.small,
-                            label: Text('${L10n.t('zone_small', lang)} (12m)'),
-                          ),
-                          ButtonSegment(
-                            value: ZoneSize.medium,
-                            label: Text('${L10n.t('zone_medium', lang)} (22m)'),
-                          ),
-                          ButtonSegment(
-                            value: ZoneSize.large,
-                            label: Text('${L10n.t('zone_large', lang)} (38m)'),
-                          ),
+                      subtitle: L10n.t('ble_permission_explanation', lang),
+                      child: Row(
+                        children: [
+                          for (final option in [
+                            (
+                              size: ZoneSize.small,
+                              title: L10n.t('zone_small', lang),
+                              dims: L10n.t('zone_small_dims', lang),
+                              icon: Icons.meeting_room_outlined,
+                            ),
+                            (
+                              size: ZoneSize.medium,
+                              title: L10n.t('zone_medium', lang),
+                              dims: L10n.t('zone_medium_dims', lang),
+                              icon: Icons.groups_outlined,
+                            ),
+                            (
+                              size: ZoneSize.large,
+                              title: L10n.t('zone_large', lang),
+                              dims: L10n.t('zone_large_dims', lang),
+                              icon: Icons.stadium_outlined,
+                            ),
+                          ]) ...[
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  right: option.size == ZoneSize.large ? 0 : 8,
+                                ),
+                                child: InkWell(
+                                  key: Key('zone-card-${option.size.value}'),
+                                  borderRadius: AppRadius.mdAll,
+                                  onTap: () =>
+                                      setState(() => _zoneSize = option.size),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 160),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: _zoneSize == option.size
+                                          ? context.colors.primary.withValues(
+                                              alpha: 0.12,
+                                            )
+                                          : context.tokens.surfaceSubtle,
+                                      borderRadius: AppRadius.mdAll,
+                                      border: Border.all(
+                                        color: _zoneSize == option.size
+                                            ? context.colors.primary
+                                            : context.tokens.border,
+                                        width: _zoneSize == option.size
+                                            ? 1.8
+                                            : 1,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        Icon(
+                                          option.icon,
+                                          size: 22,
+                                          color: _zoneSize == option.size
+                                              ? context.colors.primary
+                                              : context.tokens.muted,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          option.title,
+                                          style: context.textTheme.labelLarge
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                                color: _zoneSize == option.size
+                                                    ? context.colors.primary
+                                                    : context.tokens.ink,
+                                              ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          option.dims,
+                                          style: context.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: context.tokens.muted,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
-                        selected: {_zoneSize},
-                        onSelectionChanged: (sel) =>
-                            setState(() => _zoneSize = sel.first),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -973,6 +1085,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
                     ),
                     const SizedBox(height: 12),
                     FilledButton.icon(
+                      key: const Key('start-class-button'),
                       onPressed: _busy ? null : _startAttendance,
                       icon: _busy
                           ? const SizedBox(
@@ -985,12 +1098,20 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
                             )
                           : const Icon(Icons.sensors_rounded),
                       label: Text(
-                        _selectedRoom != null
-                            ? 'Activate Attendance'
+                        _busy && _captureProgress != null
+                            ? _captureProgress!
                             : L10n.t('start_class', lang),
                       ),
                     ),
                   ] else ...[
+                    if (isOpen) ...[
+                      InfoBanner(
+                        message: L10n.t('keep_screen_open', lang),
+                        icon: Icons.screen_lock_portrait_rounded,
+                        color: context.colors.primary,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     if (isOpen && session.endsAt != null) ...[
                       SectionCard(
                         padding: AppSpacing.cardCompact,
@@ -1071,15 +1192,17 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
                       ],
                     ),
                     const SizedBox(height: 12),
-                    if (_zoneLayout != null && roster != null) ...[
-                      _LiveZoneMapCard(
-                        layout: _zoneLayout!,
+                    if (roster != null) ...[
+                      LiveZoneMapCard(
+                        zoneSize: session.zoneSize ?? _zoneSize,
+                        layout: _zoneLayout,
                         devices: _zoneDevices,
                         entries: roster.entries,
                         confirmedPresentIds: _confirmedPresentIds,
                         isOpen: isOpen,
                         lang: lang,
-                        onTapStudent: (entry) => _showDotActionSheet(entry, isOpen),
+                        onTapStudent: (entry) =>
+                            _showDotActionSheet(entry, isOpen),
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -1243,10 +1366,12 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen>
   }
 }
 
-class _LiveZoneMapCard extends StatelessWidget {
-  const _LiveZoneMapCard({
-    required this.layout,
-    required this.devices,
+class LiveZoneMapCard extends StatefulWidget {
+  const LiveZoneMapCard({
+    super.key,
+    required this.zoneSize,
+    this.layout,
+    this.devices = const [],
     required this.entries,
     required this.confirmedPresentIds,
     required this.isOpen,
@@ -1254,7 +1379,8 @@ class _LiveZoneMapCard extends StatelessWidget {
     required this.onTapStudent,
   });
 
-  final ZoneLayout layout;
+  final ZoneSize zoneSize;
+  final ZoneLayout? layout;
   final List<ZoneDevice> devices;
   final List<RosterEntry> entries;
   final Set<String> confirmedPresentIds;
@@ -1263,45 +1389,94 @@ class _LiveZoneMapCard extends StatelessWidget {
   final ValueChanged<RosterEntry> onTapStudent;
 
   @override
+  State<LiveZoneMapCard> createState() => _LiveZoneMapCardState();
+}
+
+class _LiveZoneMapCardState extends State<LiveZoneMapCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseController;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  (double widthM, double lengthM) _zoneDimensions() {
+    final l = widget.layout;
+    if (l != null && l.widthM > 0 && l.lengthM > 0) {
+      return (l.widthM, l.lengthM);
+    }
+    return switch (widget.zoneSize) {
+      ZoneSize.small => (6.0, 8.0),
+      ZoneSize.medium => (10.0, 12.0),
+      ZoneSize.large => (15.0, 20.0),
+    };
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final onlineCount = devices.where((d) => d.isOnline).length;
-    final detectedOrUncertain = entries
-        .where(
-          (e) =>
-              e.presenceState == DevicePresenceState.detected ||
-              e.presenceState == DevicePresenceState.uncertain,
-        )
+    final (widthM, lengthM) = _zoneDimensions();
+    final detected = widget.entries
+        .where((e) => e.presenceState == DevicePresenceState.detected)
         .toList();
-    final presentTotal = isOpen
-        ? confirmedPresentIds.length
-        : entries
+    final uncertain = widget.entries
+        .where((e) => e.presenceState == DevicePresenceState.uncertain)
+        .toList();
+    final plotted = [...detected, ...uncertain];
+
+    final usesApproximatePositions = plotted.any(
+      (e) => e.computedXM == null || e.computedYM == null,
+    );
+
+    final presentTotal = widget.isOpen
+        ? widget.confirmedPresentIds.length
+        : widget.entries
               .where((e) => e.status == AttendanceStatus.present)
               .length;
 
     return SectionCard(
-      title: '${L10n.t('live_zone_map', lang)} · ${layout.name}',
+      title: L10n.t('live_zone_map', widget.lang),
       subtitle:
-          '${layout.widthM.toStringAsFixed(0)}m × ${layout.lengthM.toStringAsFixed(0)}m · Tap any student dot to inspect or override',
+          '${widthM.toStringAsFixed(0)}m × ${lengthM.toStringAsFixed(0)}m · Tap any student dot to toggle Present/Absent',
+      trailing: usesApproximatePositions
+          ? Container(
+              key: const Key('approximate-positions-badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: tokens.surfaceSubtle,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                border: Border.all(color: tokens.border),
+              ),
+              child: Text(
+                L10n.t('approximate_positions', widget.lang),
+                style: context.textTheme.labelSmall?.copyWith(
+                  color: tokens.muted,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (onlineCount < 3) ...[
-            InfoBanner(
-              message: L10n.t('trilateration_fallback_notice', lang),
-              icon: Icons.info_outline_rounded,
-              color: tokens.unknown,
-            ),
-            const SizedBox(height: 10),
-          ],
           LayoutBuilder(
             builder: (context, constraints) {
               final w = constraints.maxWidth;
-              final h = (w * (layout.lengthM / layout.widthM)).clamp(
-                180.0,
-                260.0,
-              );
+              final aspect = lengthM / widthM;
+              final h = (w * aspect).clamp(180.0, 280.0);
               return Container(
+                key: const Key('live-zone-rectangle'),
                 width: w,
                 height: h,
                 decoration: BoxDecoration(
@@ -1312,94 +1487,52 @@ class _LiveZoneMapCard extends StatelessWidget {
                     width: 1.8,
                   ),
                 ),
-                child: Stack(
-                  children: [
-                    for (final d in devices)
-                      Positioned(
-                        left: ((d.xM / layout.widthM) * w - 7).clamp(
-                          4.0,
-                          w - 18,
-                        ),
-                        top: ((d.yM / layout.lengthM) * h - 7).clamp(
-                          4.0,
-                          h - 18,
-                        ),
-                        child: Container(
-                          width: 14,
-                          height: 14,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: d.isOnline
-                                ? tokens.present.withValues(alpha: 0.35)
-                                : tokens.absent.withValues(alpha: 0.35),
-                            border: Border.all(
-                              color: d.isOnline ? tokens.present : tokens.absent,
-                              width: 1.5,
-                            ),
+                child: ClipRRect(
+                  borderRadius: AppRadius.mdAll,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _ZoneGridPainter(
+                            gridColor: tokens.border.withValues(alpha: 0.65),
+                            showRings: usesApproximatePositions,
                           ),
                         ),
                       ),
-                    for (var i = 0; i < detectedOrUncertain.length; i++)
-                      Builder(
-                        builder: (context) {
-                          final entry = detectedOrUncertain[i];
-                          final isDetected =
-                              entry.presenceState ==
-                              DevicePresenceState.detected;
-                          final xM =
-                              entry.computedXM ??
-                              ((layout.widthM * 0.2) +
-                                  ((i * 2.7) % (layout.widthM * 0.6)));
-                          final yM =
-                              entry.computedYM ??
-                              ((layout.lengthM * 0.2) +
-                                  (((i * 3.1) + 1.4) % (layout.lengthM * 0.6)));
-                          final left = ((xM / layout.widthM) * w - 10).clamp(
-                            6.0,
-                            w - 26,
-                          );
-                          final top = ((yM / layout.lengthM) * h - 10).clamp(
-                            6.0,
-                            h - 26,
-                          );
-                          return Positioned(
-                            left: left,
-                            top: top,
-                            child: GestureDetector(
-                              onTap: () => onTapStudent(entry),
-                              child: Tooltip(
-                                message: '${entry.name} (${entry.studentCode})',
-                                child: Container(
-                                  width: 20,
-                                  height: 20,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: isDetected
-                                        ? tokens.present
-                                        : tokens.muted,
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 2,
-                                    ),
-                                    boxShadow: isDetected
-                                        ? [
-                                            BoxShadow(
-                                              color: tokens.present.withValues(
-                                                alpha: 0.55,
-                                              ),
-                                              blurRadius: 10,
-                                              spreadRadius: 2,
-                                            ),
-                                          ]
-                                        : null,
-                                  ),
-                                ),
+                      for (final d in widget.devices)
+                        Positioned(
+                          left: ((d.xM / widthM) * w - 6).clamp(4.0, w - 16),
+                          top: ((d.yM / lengthM) * h - 6).clamp(4.0, h - 16),
+                          child: Container(
+                            width: 12,
+                            height: 12,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: d.isOnline
+                                  ? tokens.present.withValues(alpha: 0.3)
+                                  : tokens.absent.withValues(alpha: 0.3),
+                              border: Border.all(
+                                color: d.isOnline
+                                    ? tokens.present
+                                    : tokens.absent,
+                                width: 1.4,
                               ),
                             ),
-                          );
-                        },
-                      ),
-                  ],
+                          ),
+                        ),
+                      for (final entry in plotted)
+                        _buildStudentDot(
+                          context: context,
+                          entry: entry,
+                          detectedList: detected,
+                          uncertainList: uncertain,
+                          w: w,
+                          h: h,
+                          widthM: widthM,
+                          lengthM: lengthM,
+                        ),
+                    ],
+                  ),
                 ),
               );
             },
@@ -1408,23 +1541,143 @@ class _LiveZoneMapCard extends StatelessWidget {
           Row(
             children: [
               Text(
-                '${L10n.t('present', lang)} $presentTotal / Total ${entries.length}',
+                '${L10n.t('present', widget.lang)} $presentTotal / Total ${widget.entries.length}',
+                key: const Key('zone-present-counter'),
                 style: context.textTheme.titleSmall?.copyWith(
                   color: tokens.present,
                   fontWeight: FontWeight.w800,
                 ),
               ),
               const Spacer(),
-              Text(
-                '$onlineCount/${devices.length} ${L10n.t('online', lang)}',
-                style: context.textTheme.labelSmall,
-              ),
+              if (usesApproximatePositions)
+                Text(
+                  L10n.t('approximate_positions', widget.lang),
+                  style: context.textTheme.labelSmall?.copyWith(
+                    color: tokens.muted,
+                  ),
+                ),
             ],
           ),
         ],
       ),
     );
   }
+
+  Widget _buildStudentDot({
+    required BuildContext context,
+    required RosterEntry entry,
+    required List<RosterEntry> detectedList,
+    required List<RosterEntry> uncertainList,
+    required double w,
+    required double h,
+    required double widthM,
+    required double lengthM,
+  }) {
+    final tokens = context.tokens;
+    final isDetected = entry.presenceState == DevicePresenceState.detected;
+
+    double left;
+    double top;
+    if (entry.computedXM != null && entry.computedYM != null) {
+      left = ((entry.computedXM! / widthM) * w - 10).clamp(6.0, w - 26);
+      top = ((entry.computedYM! / lengthM) * h - 10).clamp(6.0, h - 26);
+    } else {
+      // Distance-ring layout with evenly spread angles
+      final ringList = isDetected ? detectedList : uncertainList;
+      final idx = ringList.indexOf(entry).clamp(0, ringList.length - 1);
+      final count = math.max(1, ringList.length);
+      final angle = (2 * math.pi * idx) / count - math.pi / 2;
+      final radiusFraction = isDetected ? 0.24 : 0.41;
+      final cx = w * 0.5 + math.cos(angle) * (w * radiusFraction);
+      final cy = h * 0.5 + math.sin(angle) * (h * radiusFraction);
+      left = (cx - 10).clamp(6.0, w - 26);
+      top = (cy - 10).clamp(6.0, h - 26);
+    }
+
+    final dotColor = isDetected ? tokens.present : tokens.muted;
+
+    return Positioned(
+      left: left,
+      top: top,
+      child: GestureDetector(
+        key: Key('zone-dot-${entry.studentId}'),
+        onTap: () => widget.onTapStudent(entry),
+        child: Tooltip(
+          message: '${entry.name} (${entry.studentCode})',
+          child: AnimatedBuilder(
+            animation: _pulseController,
+            builder: (context, child) {
+              final pulse = isDetected ? _pulseController.value : 0.0;
+              return Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: dotColor,
+                  border: Border.all(color: Colors.white, width: 2),
+                  boxShadow: isDetected
+                      ? [
+                          BoxShadow(
+                            color: dotColor.withValues(
+                              alpha: 0.35 + pulse * 0.35,
+                            ),
+                            blurRadius: 8 + pulse * 8,
+                            spreadRadius: 1 + pulse * 3,
+                          ),
+                        ]
+                      : null,
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ZoneGridPainter extends CustomPainter {
+  const _ZoneGridPainter({
+    required this.gridColor,
+    required this.showRings,
+  });
+
+  final Color gridColor;
+  final bool showRings;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 0.8
+      ..style = PaintingStyle.stroke;
+
+    const cols = 6;
+    const rows = 4;
+    for (var i = 1; i < cols; i++) {
+      final x = size.width * (i / cols);
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+    for (var j = 1; j < rows; j++) {
+      final y = size.height * (j / rows);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+
+    if (showRings) {
+      final ringPaint = Paint()
+        ..color = gridColor.withValues(alpha: 0.7)
+        ..strokeWidth = 1
+        ..style = PaintingStyle.stroke;
+      final center = Offset(size.width / 2, size.height / 2);
+      final minDim = math.min(size.width, size.height);
+      canvas.drawCircle(center, minDim * 0.25, ringPaint);
+      canvas.drawCircle(center, minDim * 0.42, ringPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ZoneGridPainter oldDelegate) =>
+      oldDelegate.gridColor != gridColor || oldDelegate.showRings != showRings;
 }
 
 class _CountBadge extends StatelessWidget {
@@ -1557,6 +1810,9 @@ class _StudentPresenceTile extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Card(
         child: ListTile(
+          onTap: isPreview || !isOpen || onToggleConfirmed == null
+              ? null
+              : () => onToggleConfirmed!(!isConfirmedPresent),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 14,
             vertical: 6,

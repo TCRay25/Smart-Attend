@@ -201,6 +201,75 @@ class IndoorPositioningService extends ChangeNotifier {
     }
   }
 
+  /// Captures a teacher zone anchor: waits up to [timeout] (default 10s) for
+  /// a GPS fix with accuracy < [targetAccuracyM] (default 20m), plus Wi-Fi
+  /// scan samples (`{bssid, rssi}`). Reports progress via [onProgress].
+  Future<Map<String, dynamic>> captureZoneAnchor({
+    Duration timeout = const Duration(seconds: 10),
+    double targetAccuracyM = 20.0,
+    void Function(String status)? onProgress,
+  }) async {
+    onProgress?.call('Capturing GPS fix & Wi-Fi anchor…');
+    if (kIsWeb || !Platform.isAndroid) {
+      final probe = await captureProbe();
+      return _anchorMapFromProbe(probe);
+    }
+
+    final deadline = DateTime.now().add(timeout);
+    IndoorProbePayload best = await captureProbe();
+    var attempt = 1;
+
+    while (DateTime.now().isBefore(deadline)) {
+      final acc = best.gpsAccuracyM;
+      if (best.latitude != null &&
+          best.longitude != null &&
+          acc != null &&
+          acc > 0 &&
+          acc < targetAccuracyM) {
+        onProgress?.call('GPS locked (±${acc.round()}m)');
+        break;
+      }
+      final secsLeft = deadline.difference(DateTime.now()).inSeconds.clamp(0, 10);
+      onProgress?.call(
+        acc != null
+            ? 'Refining GPS (±${acc.round()}m, ${secsLeft}s left)…'
+            : 'Waiting for GPS fix (${secsLeft}s left)…',
+      );
+      await Future<void>.delayed(const Duration(seconds: 2));
+      attempt++;
+      final next = await captureProbe();
+      final bestAcc = best.gpsAccuracyM ?? double.infinity;
+      final nextAcc = next.gpsAccuracyM ?? double.infinity;
+      if (next.latitude != null &&
+          next.longitude != null &&
+          (best.latitude == null || nextAcc < bestAcc)) {
+        best = next;
+      } else if (next.wifiSamples.length > best.wifiSamples.length &&
+          best.latitude == null) {
+        best = next;
+      }
+      if (attempt >= 5) break;
+    }
+
+    return _anchorMapFromProbe(best);
+  }
+
+  Map<String, dynamic> _anchorMapFromProbe(IndoorProbePayload probe) {
+    final wifi = probe.wifiSamples
+        .map((s) => {'bssid': s.bssid, 'rssi': s.rssi})
+        .toList();
+    return {
+      'lat': probe.latitude,
+      'lon': probe.longitude,
+      'accuracy': probe.gpsAccuracyM,
+      'latitude': probe.latitude,
+      'longitude': probe.longitude,
+      'gps_accuracy_m': probe.gpsAccuracyM,
+      'wifi': wifi,
+      'wifi_samples': probe.wifiSamples.map((s) => s.toJson()).toList(),
+    };
+  }
+
   void stopDetection() {
     _setDetecting(false);
   }

@@ -724,5 +724,35 @@ class L10n {
       AppLanguage.en: 'Settings saved',
       AppLanguage.bn: 'সেটিংস সংরক্ষিত হয়েছে',
     },
+    'keep_screen_open': {
+      AppLanguage.en: 'Keep this screen open during the class',
+      AppLanguage.bn: 'ক্লাস চলাকালীন এই স্ক্রিনটি খোলা রাখুন',
+    },
+    'approximate_positions': {
+      AppLanguage.en: 'Approximate positions',
+      AppLanguage.bn: 'আনুমানিক অবস্থান',
+    },
+    'capturing_gps_anchor': {
+      AppLanguage.en: 'Capturing GPS anchor…',
+      AppLanguage.bn: 'জিপিএস অ্যাঙ্কর সংগ্রহ করা হচ্ছে…',
+    },
+    'ble_permission_explanation': {
+      AppLanguage.en:
+          'Smart Attend needs Location and Bluetooth permissions to broadcast the classroom zone beacon and capture your room anchor.',
+      AppLanguage.bn:
+          'শ্রেণিকক্ষের জোন বিকন সম্প্রচার ও অ্যাঙ্কর সংরক্ষণের জন্য লোকেশন ও ব্লুটুথ অনুমতি প্রয়োজন।',
+    },
+    'zone_small_dims': {
+      AppLanguage.en: '~6×8 m',
+      AppLanguage.bn: '~৬×৮ মি.',
+    },
+    'zone_medium_dims': {
+      AppLanguage.en: '~10×12 m',
+      AppLanguage.bn: '~১০×১২ মি.',
+    },
+    'zone_large_dims': {
+      AppLanguage.en: '~15×20 m',
+      AppLanguage.bn: '~১৫×২০ মি.',
+    },
   };
 }

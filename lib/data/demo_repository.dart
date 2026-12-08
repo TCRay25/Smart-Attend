@@ -79,6 +79,8 @@ class DemoRepository implements AppRepository {
   AppSettings _appSettings = const AppSettings();
   String? _currentUserId;
   int _idCounter = 0;
+  int _demoZoneTick = 0;
+  final Set<String> _demoAnimatedSessions = {};
 
   void _seed() {
     _departments.addAll(const [
@@ -1244,7 +1246,62 @@ class DemoRepository implements AppRepository {
       'zone_session_started',
       'Started teacher-zone class for ${course.code} (${zoneSize.value}, ${radiusM.round()}m).',
     );
+    if (anchor['demo_moving_dots'] == true) {
+      _seedDemoZoneDots(session);
+    }
     return session;
+  }
+
+  void _seedDemoZoneDots(ClassSession session) {
+    _demoAnimatedSessions.add(session.id);
+    final enrolled = _enrollments[session.courseId]?.toList() ?? const [];
+    final detMap = _detections.putIfAbsent(session.id, () => {});
+    final attMap = _attendance.putIfAbsent(session.id, () => {});
+    final markedMap = _markedAt.putIfAbsent(session.id, () => {});
+    final methodMap = _methods.putIfAbsent(session.id, () => {});
+    final (w, l) = switch (session.zoneSize ?? ZoneSize.medium) {
+      ZoneSize.small => (6.0, 8.0),
+      ZoneSize.medium => (10.0, 12.0),
+      ZoneSize.large => (15.0, 20.0),
+    };
+    for (var i = 0; i < enrolled.length; i++) {
+      final sid = enrolled[i];
+      if (i < (enrolled.length * 0.6).ceil()) {
+        final angle = i * 2.1;
+        final cx = (w * 0.5 + cos(angle) * (w * 0.24)).clamp(1.0, w - 1.0);
+        final cy = (l * 0.5 + sin(angle) * (l * 0.24)).clamp(1.0, l - 1.0);
+        detMap[sid] = _DemoDetection(
+          roomId: '',
+          presenceState: DevicePresenceState.detected,
+          positioningMethod: 'zone_anchor',
+          confidenceScore: 0.88,
+          computedXM: cx,
+          computedYM: cy,
+          detectedAt: DateTime.now(),
+        )..teacherDecision = 'confirmed';
+        attMap[sid] = AttendanceStatus.present;
+        markedMap[sid] = DateTime.now();
+        methodMap[sid] = 'zone_anchor';
+      } else if (i == (enrolled.length * 0.6).ceil()) {
+        detMap[sid] = _DemoDetection(
+          roomId: '',
+          presenceState: DevicePresenceState.uncertain,
+          positioningMethod: 'zone_anchor',
+          confidenceScore: 0.55,
+          computedXM: (w * 0.82).clamp(1.0, w - 0.8),
+          computedYM: (l * 0.78).clamp(1.0, l - 0.8),
+          detectedAt: DateTime.now(),
+        );
+      } else {
+        detMap[sid] = _DemoDetection(
+          roomId: '',
+          presenceState: DevicePresenceState.undetected,
+          positioningMethod: 'zone_anchor',
+          confidenceScore: 0.15,
+          detectedAt: DateTime.now(),
+        );
+      }
+    }
   }
 
   @override
@@ -1468,6 +1525,37 @@ class DemoRepository implements AppRepository {
     }
     final enrolled = _enrollments[session.courseId]?.toList() ?? const [];
     final records = _attendance[sessionId] ?? const {};
+    if (_demoAnimatedSessions.contains(sessionId) && session.isOpen) {
+      _demoZoneTick++;
+      final detMap = _detections[sessionId];
+      if (detMap != null) {
+        final (w, l) = switch (session.zoneSize ?? ZoneSize.medium) {
+          ZoneSize.small => (6.0, 8.0),
+          ZoneSize.medium => (10.0, 12.0),
+          ZoneSize.large => (15.0, 20.0),
+        };
+        var idx = 0;
+        for (final entry in detMap.entries.toList()) {
+          final d = entry.value;
+          if (d.computedXM != null &&
+              d.computedYM != null &&
+              d.presenceState != DevicePresenceState.undetected) {
+            final dx = cos(_demoZoneTick * 0.7 + idx) * 0.35;
+            final dy = sin(_demoZoneTick * 0.7 + idx) * 0.35;
+            detMap[entry.key] = _DemoDetection(
+              roomId: d.roomId,
+              presenceState: d.presenceState,
+              positioningMethod: d.positioningMethod,
+              confidenceScore: d.confidenceScore,
+              computedXM: (d.computedXM! + dx).clamp(0.8, w - 0.8),
+              computedYM: (d.computedYM! + dy).clamp(0.8, l - 0.8),
+              detectedAt: DateTime.now(),
+            )..teacherDecision = d.teacherDecision;
+          }
+          idx++;
+        }
+      }
+    }
     final detections = _detections[sessionId] ?? const {};
     final entries = enrolled.map((studentId) {
       final student = _users[studentId]!;
