@@ -1865,6 +1865,15 @@ class CourseAttendanceSummary {
   bool get atRisk => totalSessions > 0 && percentage < threshold;
   bool get examEligible => totalSessions == 0 || percentage >= threshold;
 
+  static double overallPercentage(
+    Iterable<CourseAttendanceSummary?> summaries,
+  ) {
+    final list = summaries.toList();
+    if (list.isEmpty) return 0.0;
+    final sum = list.fold<double>(0.0, (acc, s) => acc + (s?.percentage ?? 0.0));
+    return sum / list.length;
+  }
+
   /// How many upcoming classes the student can miss while staying >= threshold%.
   int get safeMissesRemaining {
     if (threshold <= 0) return 0;

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/formatters.dart';
@@ -25,7 +24,7 @@ class _ProfileBodyState extends State<ProfileBody> {
   bool _loadingRoleSummary = false;
   List<CourseAttendanceSummary> _studentSummaries = const [];
   int _teacherCourseCount = 0;
-  int _teacherMonthSessionCount = 0;
+  int _teacherEnrolledCount = 0;
 
   @override
   void initState() {
@@ -43,41 +42,30 @@ class _ProfileBodyState extends State<ProfileBody> {
       final repo = app.repository;
       if (user.isStudent) {
         final courses = await repo.myCourses();
-        final summaries = <CourseAttendanceSummary>[];
-        for (final c in courses) {
-          try {
-            summaries.add(await repo.studentCourseSummary(c.id));
-          } catch (_) {
-            // Skip failed individual course summary.
-          }
-        }
+        final fetched = await Future.wait<CourseAttendanceSummary?>(
+          courses.map((c) async {
+            try {
+              return await repo.studentCourseSummary(c.id);
+            } catch (_) {
+              return null;
+            }
+          }),
+        );
         if (!mounted) return;
         setState(() {
-          _studentSummaries = summaries;
+          _studentSummaries = fetched.whereType<CourseAttendanceSummary>().toList();
           _loadingRoleSummary = false;
         });
       } else if (user.isTeacher) {
         final courses = await repo.myCourses();
-        final now = DateTime.now();
-        var monthSessions = 0;
-        for (final c in courses) {
-          try {
-            final sessions = await repo.courseSessions(c.id);
-            monthSessions += sessions
-                .where(
-                  (s) =>
-                      s.startsAt.year == now.year &&
-                      s.startsAt.month == now.month,
-                )
-                .length;
-          } catch (_) {
-            // Ignore per-course session fetch failure.
-          }
-        }
+        final enrolledTotal = courses.fold<int>(
+          0,
+          (sum, c) => sum + c.studentCount,
+        );
         if (!mounted) return;
         setState(() {
           _teacherCourseCount = courses.length;
-          _teacherMonthSessionCount = monthSessions;
+          _teacherEnrolledCount = enrolledTotal;
           _loadingRoleSummary = false;
         });
       }
@@ -115,8 +103,7 @@ class _ProfileBodyState extends State<ProfileBody> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(L10n.t('logout_confirm_title', lang)),
-        content: Text(L10n.t('logout_confirm_body', lang)),
+        title: Text(L10n.t('logout_confirm_smart_attend', lang)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -128,7 +115,7 @@ class _ProfileBodyState extends State<ProfileBody> {
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(L10n.t('logout', lang)),
+            child: Text(L10n.t('log_out_btn', lang)),
           ),
         ],
       ),
@@ -152,6 +139,7 @@ class _ProfileBodyState extends State<ProfileBody> {
 
   ({String label, Color color, Color bg}) _statusChipStyle(
     AccountStatus status,
+    AppThemeTokens tokens,
     AppLanguage lang,
   ) {
     switch (status) {
@@ -168,11 +156,16 @@ class _ProfileBodyState extends State<ProfileBody> {
           bg: AppColors.statusPendingSoft,
         );
       case AccountStatus.suspended:
-      case AccountStatus.rejected:
         return (
           label: L10n.t('status_suspended', lang),
           color: AppColors.statusSuspended,
           bg: AppColors.statusSuspendedSoft,
+        );
+      case AccountStatus.rejected:
+        return (
+          label: L10n.t('status_rejected', lang),
+          color: tokens.muted,
+          bg: tokens.absentSoft,
         );
     }
   }
@@ -191,59 +184,63 @@ class _ProfileBodyState extends State<ProfileBody> {
     final heroColors = user.isAdmin
         ? tokens.adminHeroGradient
         : tokens.heroGradient;
-    final statusStyle = _statusChipStyle(user.status, language);
-    final displayId = user.identifier.isNotEmpty
-        ? user.identifier
-        : (user.isAdmin ? user.id : '');
+    final statusStyle = _statusChipStyle(user.status, tokens, language);
 
-    final infoEntries = <({IconData icon, String label, String value})>[
-      if (user.departmentName.isNotEmpty)
-        (
-          icon: Icons.apartment_rounded,
-          label: L10n.t('department', language),
-          value: user.departmentName,
-        ),
-      if (user.isStudent && user.semesterName.isNotEmpty)
-        (
-          icon: Icons.layers_outlined,
-          label: L10n.t('semester', language),
-          value: user.semesterName,
-        ),
-      if (user.isStudent && user.sessionLabel.isNotEmpty)
-        (
-          icon: Icons.calendar_today_outlined,
-          label: L10n.t('session_label', language),
-          value: user.sessionLabel,
-        ),
-      if (user.isStudent && user.studentId.isNotEmpty)
+    final detailRows = <({IconData icon, String label, String value})>[
+      if (user.isStudent) ...[
         (
           icon: Icons.badge_outlined,
           label: L10n.t('student_id', language),
-          value: user.studentId,
+          value: user.studentId.isEmpty ? '—' : user.studentId,
         ),
-      if (user.isTeacher && user.teacherId.isNotEmpty)
+        if (user.departmentName.isNotEmpty)
+          (
+            icon: Icons.apartment_rounded,
+            label: L10n.t('department', language),
+            value: user.departmentName,
+          ),
+        if (user.semesterName.isNotEmpty)
+          (
+            icon: Icons.layers_outlined,
+            label: L10n.t('semester', language),
+            value: user.semesterName,
+          ),
+        if (user.sessionLabel.isNotEmpty)
+          (
+            icon: Icons.calendar_today_outlined,
+            label: L10n.t('session_label', language),
+            value: user.sessionLabel,
+          ),
+      ] else if (user.isTeacher) ...[
         (
           icon: Icons.badge_outlined,
           label: L10n.t('teacher_id', language),
-          value: user.teacherId,
+          value: user.teacherId.isEmpty ? '—' : user.teacherId,
         ),
-      if (user.isAdmin && displayId.isNotEmpty)
+        if (user.departmentName.isNotEmpty)
+          (
+            icon: Icons.apartment_rounded,
+            label: L10n.t('department', language),
+            value: user.departmentName,
+          ),
+      ] else if (user.isAdmin) ...[
+        const (
+          icon: Icons.admin_panel_settings_outlined,
+          label: 'Role',
+          value: 'Smart Attend Administrator',
+        ),
+      ],
+      if (user.phone.isNotEmpty)
         (
-          icon: Icons.badge_outlined,
-          label: L10n.t('admin_id', language),
-          value: displayId,
+          icon: Icons.phone_outlined,
+          label: L10n.t('phone', language),
+          value: user.phone,
         ),
       if (_isRealEmail(user.email))
         (
           icon: Icons.mail_outline_rounded,
           label: L10n.t('email', language),
           value: user.email,
-        ),
-      if (user.phone.isNotEmpty)
-        (
-          icon: Icons.phone_outlined,
-          label: L10n.t('phone', language),
-          value: user.phone,
         ),
     ];
 
@@ -254,158 +251,172 @@ class _ProfileBodyState extends State<ProfileBody> {
         children: [
           HeroGradientCard(
             colors: heroColors,
-            child: Column(
+            child: Stack(
               children: [
-                Semantics(
-                  label: user.fullName,
-                  child: CircleAvatar(
-                    radius: 34,
-                    backgroundColor: Colors.white.withValues(alpha: 0.18),
-                    child: Text(
-                      Fmt.initials(user.fullName),
-                      style: context.textTheme.headlineSmall?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
+                Align(
+                  alignment: Alignment.topRight,
+                  child: Semantics(
+                    button: true,
+                    label: L10n.t('edit_profile', language),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconButton(
+                        tooltip: L10n.t('edit_profile', language),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        onPressed: () => _openEditProfile(context, user),
+                        icon: const Icon(
+                          Icons.edit_outlined,
+                          color: Colors.white,
+                          size: 20,
+                        ),
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  user.fullName,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.textTheme.headlineSmall?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                if (displayId.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  GestureDetector(
-                    onLongPress: () {
-                      Clipboard.setData(ClipboardData(text: displayId));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(L10n.t('id_copied', language))),
-                      );
-                    },
-                    child: SelectableText(
-                      displayId,
-                      style: context.textTheme.bodySmall?.copyWith(
-                        color: Colors.white.withValues(alpha: 0.85),
-                        fontWeight: FontWeight.w600,
-                      ),
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
                     ),
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.md),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    Semantics(
-                      label: L10n.role(user.role),
-                      child: Container(
-                        padding: AppSpacing.pill,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.3),
+                    child: Column(
+                      children: [
+                        Semantics(
+                          label: user.fullName,
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.78),
+                                width: 2,
+                              ),
+                            ),
+                            child: CircleAvatar(
+                              radius: 32,
+                              backgroundColor:
+                                  Colors.white.withValues(alpha: 0.16),
+                              child: Text(
+                                Fmt.initials(user.fullName),
+                                style: context.textTheme.headlineSmall?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                        child: Text(
-                          L10n.role(user.role),
-                          style: context.textTheme.labelMedium?.copyWith(
+                        const SizedBox(height: AppSpacing.md),
+                        Text(
+                          user.fullName,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.textTheme.headlineSmall?.copyWith(
                             color: Colors.white,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
-                      ),
-                    ),
-                    Semantics(
-                      label: statusStyle.label,
-                      child: Container(
-                        padding: AppSpacing.pill,
-                        decoration: BoxDecoration(
-                          color: statusStyle.bg,
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                        ),
-                        child: Text(
-                          statusStyle.label,
-                          style: context.textTheme.labelMedium?.copyWith(
-                            color: statusStyle.color,
-                            fontWeight: FontWeight.w700,
+                        if (user.fullNameBn.isNotEmpty) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            user.fullNameBn,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.textTheme.bodyMedium?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.86),
+                            ),
                           ),
+                        ],
+                        const SizedBox(height: AppSpacing.md),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            Semantics(
+                              label: L10n.role(user.role),
+                              child: Container(
+                                padding: AppSpacing.pill,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.3),
+                                  ),
+                                ),
+                                child: Text(
+                                  L10n.role(user.role),
+                                  style: context.textTheme.labelMedium?.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Semantics(
+                              label: statusStyle.label,
+                              child: Container(
+                                padding: AppSpacing.pill,
+                                decoration: BoxDecoration(
+                                  color: statusStyle.bg,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
+                                ),
+                                child: Text(
+                                  statusStyle.label,
+                                  style: context.textTheme.labelMedium?.copyWith(
+                                    color: statusStyle.color,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.md),
-                SizedBox(
-                  height: 48,
-                  child: FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: user.isAdmin
-                          ? AppColors.adminNavyDark
-                          : AppColors.primaryDark,
-                      minimumSize: const Size(48, 48),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg,
-                      ),
-                    ),
-                    onPressed: () => _openEditProfile(context, user),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: Text(L10n.t('edit_profile', language)),
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
-          if (infoEntries.isNotEmpty)
-            SectionCard(
-              child: Column(
-                children: [
-                  for (var i = 0; i < infoEntries.length; i++) ...[
-                    if (i > 0)
-                      Divider(height: AppSpacing.lg, color: tokens.border),
-                    _ProfileRow(
-                      icon: infoEntries[i].icon,
-                      label: infoEntries[i].label,
-                      value: infoEntries[i].value,
-                    ),
-                  ],
+          SectionCard(
+            child: Column(
+              children: [
+                for (var i = 0; i < detailRows.length; i++) ...[
+                  if (i > 0)
+                    Divider(height: AppSpacing.lg, color: tokens.border),
+                  _ProfileRow(
+                    icon: detailRows[i].icon,
+                    label: detailRows[i].label,
+                    value: detailRows[i].value,
+                  ),
                 ],
-              ),
+              ],
             ),
+          ),
           if (user.isStudent) ...[
             const SizedBox(height: AppSpacing.lg),
             _buildStudentAttendanceCard(context, language),
-            const SizedBox(height: AppSpacing.lg),
-            _buildStudentDeviceCard(context, app, language),
           ],
           if (user.isTeacher) ...[
             const SizedBox(height: AppSpacing.lg),
-            _buildTeacherSummaryCard(context, language),
+            _buildTeacherStatsCard(context, language),
           ],
           const SizedBox(height: AppSpacing.lg),
-          SectionCard(
-            title: L10n.t('language', language),
-            child: SegmentedButton<AppLanguage>(
-              segments: const [
-                ButtonSegment(value: AppLanguage.en, label: Text('English')),
-                ButtonSegment(value: AppLanguage.bn, label: Text('বাংলা')),
-              ],
-              selected: {language},
-              onSelectionChanged: (value) => app.setLanguage(value.first),
-            ),
-          ),
+          _buildSettingsCard(context, app, user, language),
           const SizedBox(height: AppSpacing.lg),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
@@ -436,63 +447,67 @@ class _ProfileBodyState extends State<ProfileBody> {
     if (_loadingRoleSummary) {
       return SectionCard(
         title: L10n.t('overall_attendance', lang),
-        child: Row(
+        child: Column(
           children: [
-            Container(
-              width: 68,
-              height: 68,
-              decoration: BoxDecoration(
-                color: tokens.surfaceSubtle,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.lg),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    height: 14,
-                    width: 120,
-                    decoration: BoxDecoration(
-                      color: tokens.surfaceSubtle,
-                      borderRadius: AppRadius.smAll,
-                    ),
+            Row(
+              children: [
+                Container(
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSubtle,
+                    shape: BoxShape.circle,
                   ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Container(
-                    height: 12,
-                    width: 180,
-                    decoration: BoxDecoration(
-                      color: tokens.surfaceSubtle,
-                      borderRadius: AppRadius.smAll,
-                    ),
+                ),
+                const SizedBox(width: AppSpacing.lg),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        height: 14,
+                        width: 120,
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceSubtle,
+                          borderRadius: AppRadius.smAll,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Container(
+                        height: 12,
+                        width: 160,
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceSubtle,
+                          borderRadius: AppRadius.smAll,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         ),
       );
     }
 
-    final totalSessions = _studentSummaries.fold<int>(
-      0,
-      (sum, s) => sum + s.totalSessions,
+    if (_studentSummaries.isEmpty) {
+      return SectionCard(
+        title: L10n.t('overall_attendance', lang),
+        child: EmptyState(
+          icon: Icons.menu_book_outlined,
+          message: L10n.t('no_courses_yet', lang),
+        ),
+      );
+    }
+
+    final overallPct = CourseAttendanceSummary.overallPercentage(
+      _studentSummaries,
     );
-    final totalPresent = _studentSummaries.fold<int>(
-      0,
-      (sum, s) => sum + s.presentCount,
-    );
-    final overallPct = totalSessions == 0
-        ? 0.0
-        : (totalPresent * 100.0) / totalSessions;
-    final threshold = _studentSummaries.isNotEmpty
-        ? _studentSummaries.first.threshold
-        : 75;
+    final threshold = _studentSummaries.first.threshold;
     final overallColor = overallPct >= threshold
         ? tokens.present
-        : tokens.unknown;
+        : tokens.absent;
     final overallText = _fmtNum('${overallPct.round()}%', lang);
 
     return SectionCard(
@@ -535,7 +550,7 @@ class _ProfileBodyState extends State<ProfileBody> {
               const SizedBox(width: AppSpacing.lg),
               Expanded(
                 child: Text(
-                  '${_fmtNum('$totalPresent', lang)} / ${_fmtNum('$totalSessions', lang)} ${L10n.t('present', lang).toLowerCase()}',
+                  '${_fmtNum('${_studentSummaries.length}', lang)} ${L10n.t('courses_label', lang).toLowerCase()}',
                   style: context.textTheme.bodyMedium?.copyWith(
                     color: tokens.muted,
                     fontWeight: FontWeight.w600,
@@ -544,196 +559,70 @@ class _ProfileBodyState extends State<ProfileBody> {
               ),
             ],
           ),
-          if (_studentSummaries.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.lg),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: _studentSummaries.map((summary) {
-                  final ringColor = summary.percentage >= summary.threshold
-                      ? tokens.present
-                      : tokens.unknown;
-                  final pctLabel = _fmtNum(
-                    '${summary.percentage.round()}%',
-                    lang,
-                  );
-                  return Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.md),
-                    child: Semantics(
-                      button: true,
-                      label: '${summary.course.code} $pctLabel',
-                      child: InkWell(
-                        borderRadius: AppRadius.lgAll,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  StudentAttendanceScreen(course: summary.course),
-                            ),
-                          );
-                        },
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minWidth: 64,
-                            minHeight: 72,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(AppSpacing.xs),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                SizedBox(
-                                  width: 48,
-                                  height: 48,
-                                  child: Stack(
-                                    alignment: Alignment.center,
-                                    children: [
-                                      SizedBox(
-                                        width: 46,
-                                        height: 46,
-                                        child: CircularProgressIndicator(
-                                          value: (summary.percentage / 100)
-                                              .clamp(0.0, 1.0),
-                                          strokeWidth: 4.5,
-                                          backgroundColor: tokens.border,
-                                          color: ringColor,
-                                          strokeCap: StrokeCap.round,
-                                        ),
-                                      ),
-                                      Text(
-                                        pctLabel,
-                                        style: context.textTheme.labelSmall
-                                            ?.copyWith(
-                                              color: ringColor,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: AppSpacing.xs),
-                                Text(
-                                  summary.course.code,
-                                  style: context.textTheme.labelSmall?.copyWith(
-                                    color: tokens.ink,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
+          const SizedBox(height: AppSpacing.md),
+          Divider(height: AppSpacing.md, color: tokens.border),
+          ..._studentSummaries.map((summary) {
+            final barColor = summary.atRisk ? tokens.absent : tokens.present;
+            final pctText = _fmtNum('${summary.percentage.round()}%', lang);
+            return InkWell(
+              borderRadius: AppRadius.smAll,
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        StudentAttendanceScreen(course: summary.course),
+                  ),
+                );
+              },
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 82,
+                        child: Text(
+                          summary.course.code,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                    ),
-                  );
-                }).toList(),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          child: LinearProgressIndicator(
+                            value: (summary.percentage / 100).clamp(0.0, 1.0),
+                            minHeight: 6,
+                            backgroundColor: tokens.border,
+                            color: barColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Text(
+                        pctText,
+                        style: context.textTheme.labelMedium?.copyWith(
+                          color: barColor,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ],
+            );
+          }),
         ],
       ),
     );
   }
 
-  Widget _buildStudentDeviceCard(
-    BuildContext context,
-    AppState app,
-    AppLanguage lang,
-  ) {
-    final tokens = context.tokens;
-    return SectionCard(
-      title: L10n.t('this_device', lang),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (app.deviceBindingState == DeviceBindingState.bound)
-            Row(
-              children: [
-                Icon(Icons.smartphone_rounded, size: 18, color: tokens.present),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    L10n.t('phone_registered', lang),
-                    style: context.textTheme.bodyMedium?.copyWith(
-                      color: tokens.present,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            )
-          else if (app.deviceBindingState == DeviceBindingState.pendingApproval)
-            InfoBanner(
-              message: L10n.t('device_pending_banner', lang),
-              icon: Icons.phonelink_lock_rounded,
-              color: tokens.unknown,
-            )
-          else
-            InfoBanner(
-              message: L10n.t('device_binding_failed', lang),
-              icon: Icons.phonelink_erase_rounded,
-              color: tokens.absent,
-              action: TextButton(
-                onPressed: () => app.ensureDeviceBinding(),
-                child: Text(L10n.t('retry', lang)),
-              ),
-            ),
-          Divider(height: AppSpacing.xl, color: tokens.border),
-          Row(
-            children: [
-              Icon(
-                app.isLocationPermissionRevoked
-                    ? Icons.location_off_rounded
-                    : Icons.location_on_outlined,
-                size: 18,
-                color: app.isLocationPermissionRevoked
-                    ? tokens.absent
-                    : tokens.present,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  '${L10n.t('location_permission_label', lang)}: '
-                  '${app.isLocationPermissionRevoked ? L10n.t('off_label', lang) : L10n.t('on_label', lang)}',
-                  style: context.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              if (app.isLocationPermissionRevoked)
-                TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                  ),
-                  onPressed: () =>
-                      app.indoorPositioning.openAppPermissionSettings(),
-                  child: Text(L10n.t('open_settings', lang)),
-                ),
-            ],
-          ),
-          if (app.offlineCount > 0) ...[
-            Divider(height: AppSpacing.xl, color: tokens.border),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 48),
-              ),
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const OfflineQueueScreen()),
-                );
-              },
-              icon: const Icon(Icons.cloud_upload_outlined),
-              label: Text(
-                '${L10n.t('sync_now', lang)} (${_fmtNum('${app.offlineCount}', lang)})',
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTeacherSummaryCard(BuildContext context, AppLanguage lang) {
+  Widget _buildTeacherStatsCard(BuildContext context, AppLanguage lang) {
     final tokens = context.tokens;
     if (_loadingRoleSummary) {
       return SectionCard(
@@ -777,14 +666,14 @@ class _ProfileBodyState extends State<ProfileBody> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _fmtNum('$_teacherMonthSessionCount', lang),
+                  _fmtNum('$_teacherEnrolledCount', lang),
                   style: context.textTheme.headlineSmall?.copyWith(
                     color: tokens.present,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 Text(
-                  L10n.t('sessions_this_month', lang),
+                  L10n.t('enrolled_students', lang),
                   style: context.textTheme.bodySmall?.copyWith(
                     color: tokens.muted,
                   ),
@@ -792,6 +681,149 @@ class _ProfileBodyState extends State<ProfileBody> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSettingsCard(
+    BuildContext context,
+    AppState app,
+    AppUser user,
+    AppLanguage lang,
+  ) {
+    final tokens = context.tokens;
+    return SectionCard(
+      title: L10n.t('settings_label', lang),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  L10n.t('language', lang),
+                  style: context.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              SegmentedButton<AppLanguage>(
+                segments: const [
+                  ButtonSegment(value: AppLanguage.en, label: Text('English')),
+                  ButtonSegment(value: AppLanguage.bn, label: Text('বাংলা')),
+                ],
+                selected: {lang},
+                onSelectionChanged: (value) => app.setLanguage(value.first),
+              ),
+            ],
+          ),
+          if (user.isStudent) ...[
+            Divider(height: AppSpacing.xl, color: tokens.border),
+            if (app.deviceBindingState == DeviceBindingState.bound)
+              Row(
+                children: [
+                  Icon(
+                    Icons.smartphone_rounded,
+                    size: 18,
+                    color: tokens.present,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      L10n.t('phone_registered', lang),
+                      style: context.textTheme.bodyMedium?.copyWith(
+                        color: tokens.present,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else if (app.deviceBindingState ==
+                DeviceBindingState.pendingApproval)
+              Row(
+                children: [
+                  Icon(
+                    Icons.phonelink_lock_rounded,
+                    size: 18,
+                    color: tokens.unknown,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      L10n.t('pending_admin_approval', lang),
+                      style: context.textTheme.bodyMedium?.copyWith(
+                        color: tokens.unknown,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              InfoBanner(
+                message: L10n.t('device_binding_failed', lang),
+                icon: Icons.phonelink_erase_rounded,
+                color: tokens.absent,
+                action: TextButton(
+                  onPressed: () => app.ensureDeviceBinding(),
+                  child: Text(L10n.t('retry', lang)),
+                ),
+              ),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                Icon(
+                  app.isLocationPermissionRevoked
+                      ? Icons.location_off_rounded
+                      : Icons.location_on_outlined,
+                  size: 18,
+                  color: app.isLocationPermissionRevoked
+                      ? tokens.absent
+                      : tokens.present,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    '${L10n.t('location_permission_label', lang)}: '
+                    '${app.isLocationPermissionRevoked ? L10n.t('off_label', lang) : L10n.t('on_label', lang)}',
+                    style: context.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (app.isLocationPermissionRevoked)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () =>
+                        app.indoorPositioning.openAppPermissionSettings(),
+                    child: Text(L10n.t('open_settings', lang)),
+                  ),
+              ],
+            ),
+            if (app.offlineCount > 0) ...[
+              Divider(height: AppSpacing.xl, color: tokens.border),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 48),
+                ),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const OfflineQueueScreen(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.cloud_upload_outlined),
+                label: Text(
+                  '${L10n.t('offline_queue', lang)} (${_fmtNum('${app.offlineCount}', lang)})',
+                ),
+              ),
+            ],
+          ],
         ],
       ),
     );
@@ -817,9 +849,10 @@ class _ProfileRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(icon, size: 18, color: tokens.muted),
+          CircleAvatar(
+            radius: 16,
+            backgroundColor: tokens.primarySoft,
+            child: Icon(icon, size: 17, color: context.colors.primary),
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
@@ -833,7 +866,7 @@ class _ProfileRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
+                SelectableText(
                   value,
                   style: context.textTheme.bodyMedium?.copyWith(
                     color: tokens.ink,

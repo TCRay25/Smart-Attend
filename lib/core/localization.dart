@@ -596,5 +596,33 @@ class L10n {
       AppLanguage.en: 'ID copied to clipboard',
       AppLanguage.bn: 'আইডি কপি করা হয়েছে',
     },
+    'status_rejected': {
+      AppLanguage.en: 'Rejected',
+      AppLanguage.bn: 'প্রত্যাখ্যাত',
+    },
+    'no_courses_yet': {
+      AppLanguage.en: 'No courses yet',
+      AppLanguage.bn: 'এখনো কোনো কোর্স নেই',
+    },
+    'enrolled_students': {
+      AppLanguage.en: 'Enrolled students',
+      AppLanguage.bn: 'নিবন্ধিত শিক্ষার্থী',
+    },
+    'settings_label': {
+      AppLanguage.en: 'Settings',
+      AppLanguage.bn: 'সেটিংস',
+    },
+    'pending_admin_approval': {
+      AppLanguage.en: 'Pending admin approval',
+      AppLanguage.bn: 'অ্যাডমিন অনুমোদনের অপেক্ষায়',
+    },
+    'logout_confirm_smart_attend': {
+      AppLanguage.en: 'Log out of Smart Attend?',
+      AppLanguage.bn: 'স্মার্ট অ্যাটেন্ড থেকে লগ আউট করবেন?',
+    },
+    'log_out_btn': {
+      AppLanguage.en: 'Log out',
+      AppLanguage.bn: 'লগ আউট',
+    },
   };
 }

@@ -181,12 +181,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen>
                     );
                   }
                   final items = snapshot.data ?? const [];
-                  final avgPct = items.isEmpty
-                      ? 0.0
-                      : items
-                              .map((e) => e.summary?.percentage ?? 0.0)
-                              .reduce((a, b) => a + b) /
-                          items.length;
+                  final avgPct = CourseAttendanceSummary.overallPercentage(
+                    items.map((e) => e.summary),
+                  );
 
                   return ListView(
                     padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
