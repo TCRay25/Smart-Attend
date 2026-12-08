@@ -75,6 +75,11 @@ class AppState extends ChangeNotifier {
       _lastCapabilities != null &&
       _lastCapabilities!.locationSupported &&
       !_lastCapabilities!.locationPermissionGranted;
+  bool get isBluetoothPermissionRevoked =>
+      hasLocationConsent &&
+      _lastCapabilities != null &&
+      _lastCapabilities!.platform == 'android' &&
+      !_lastCapabilities!.bluetoothScanPermissionGranted;
 
   Future<void> initialize() async {
     if (_initialized) return;

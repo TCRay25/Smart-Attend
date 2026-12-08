@@ -738,6 +738,19 @@ class SupabaseRepository implements AppRepository {
   }
 
   @override
+  Future<List<StudentOpenSession>> myOpenSessions() async {
+    try {
+      final result = await _client.rpc('get_my_open_sessions');
+      if (result is! List) return const [];
+      return result
+          .map((row) => StudentOpenSession.fromJson(_map(row)))
+          .toList();
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
   Future<OpenSession?> openSession(String courseId) async {
     try {
       final result = await _client.rpc(

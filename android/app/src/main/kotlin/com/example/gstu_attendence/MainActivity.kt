@@ -77,7 +77,8 @@ class MainActivity : FlutterActivity() {
                     }
                     "scanTeacherBeacon" -> {
                         val beaconId = call.argument<String>("beacon_id") ?: ""
-                        scanTeacherBeacon(beaconId, result)
+                        val durationMs = (call.argument<Number>("duration_ms")?.toLong() ?: 5000L).coerceIn(1000L, 10000L)
+                        scanTeacherBeacon(beaconId, durationMs, result)
                     }
                     else -> result.notImplemented()
                 }
@@ -182,7 +183,11 @@ class MainActivity : FlutterActivity() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun scanTeacherBeacon(expectedBeaconId: String, result: MethodChannel.Result) {
+    private fun scanTeacherBeacon(
+        expectedBeaconId: String,
+        durationMs: Long,
+        result: MethodChannel.Result
+    ) {
         if (!hasBleScanPermission()) {
             result.success(null)
             return
@@ -230,7 +235,7 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                 }
-            }, 1400)
+            }, durationMs)
         } catch (_: Exception) {
             result.success(null)
         }
@@ -328,6 +333,7 @@ class MainActivity : FlutterActivity() {
             "location_enabled" to locationEnabled,
             "location_permission_granted" to fineGranted,
             "nearby_wifi_permission_granted" to nearbyGranted,
+            "bluetooth_scan_permission_granted" to hasBleScanPermission(),
             "barometer_supported" to barometerSupported,
             "limitation_reason" to reasons.joinToString("; ")
         )

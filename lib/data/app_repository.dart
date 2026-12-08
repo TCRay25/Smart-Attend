@@ -111,6 +111,7 @@ abstract class AppRepository {
   Future<List<CourseEnrolledStudent>> teacherCourseStudents(String courseId);
 
   Future<OpenSession?> openSession(String courseId);
+  Future<List<StudentOpenSession>> myOpenSessions();
   Future<PresentResult> submitRawPresenceProbe({
     required Map<String, dynamic> rawPayload,
     required String payloadSignature,

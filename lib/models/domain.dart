@@ -801,6 +801,7 @@ class HardwareCapabilities {
     required this.locationEnabled,
     required this.locationPermissionGranted,
     required this.nearbyWifiPermissionGranted,
+    this.bluetoothScanPermissionGranted = true,
     required this.barometerSupported,
     this.limitationReason = '',
   });
@@ -813,6 +814,7 @@ class HardwareCapabilities {
   final bool locationEnabled;
   final bool locationPermissionGranted;
   final bool nearbyWifiPermissionGranted;
+  final bool bluetoothScanPermissionGranted;
   final bool barometerSupported;
   final String limitationReason;
 
@@ -828,6 +830,10 @@ class HardwareCapabilities {
         nearbyWifiPermissionGranted: _bool(
           json['nearby_wifi_permission_granted'],
         ),
+        bluetoothScanPermissionGranted:
+            json['bluetooth_scan_permission_granted'] == null
+                ? true
+                : _bool(json['bluetooth_scan_permission_granted']),
         barometerSupported: _bool(json['barometer_supported']),
         limitationReason: _str(json['limitation_reason']),
       );
@@ -1352,6 +1358,8 @@ class PendingProof {
     required this.createdAt,
     this.attempts = 0,
     this.lastError = '',
+    this.rawPayload,
+    this.integrityToken,
   });
 
   final String id;
@@ -1368,6 +1376,10 @@ class PendingProof {
   final DateTime createdAt;
   final int attempts;
   final String lastError;
+  final Map<String, dynamic>? rawPayload;
+  final String? integrityToken;
+
+  bool get isRawProbe => rawPayload != null;
 
   PendingProof copyWith({int? attempts, String? lastError}) => PendingProof(
     id: id,
@@ -1384,6 +1396,8 @@ class PendingProof {
     createdAt: createdAt,
     attempts: attempts ?? this.attempts,
     lastError: lastError ?? this.lastError,
+    rawPayload: rawPayload,
+    integrityToken: integrityToken,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1401,6 +1415,8 @@ class PendingProof {
     'created_at': createdAt.toIso8601String(),
     'attempts': attempts,
     'last_error': lastError,
+    if (rawPayload != null) 'raw_payload': rawPayload,
+    if (integrityToken != null) 'integrity_token': integrityToken,
   };
 
   factory PendingProof.fromJson(Map<String, dynamic> json) => PendingProof(
@@ -1424,7 +1440,47 @@ class PendingProof {
     createdAt: _date(json['created_at']) ?? DateTime.now(),
     attempts: _int(json['attempts']),
     lastError: _str(json['last_error']),
+    rawPayload: json['raw_payload'] is Map
+        ? Map<String, dynamic>.from(json['raw_payload'] as Map)
+        : null,
+    integrityToken: json['integrity_token']?.toString(),
   );
+}
+
+class StudentOpenSession {
+  const StudentOpenSession({
+    required this.sessionId,
+    required this.courseId,
+    required this.courseCode,
+    required this.courseTitle,
+    required this.zoneSize,
+    required this.anchorBleId,
+    required this.startsAt,
+    this.endsAt,
+  });
+
+  final String sessionId;
+  final String courseId;
+  final String courseCode;
+  final String courseTitle;
+  final ZoneSize zoneSize;
+  final String anchorBleId;
+  final DateTime startsAt;
+  final DateTime? endsAt;
+
+  bool get isExpired => endsAt != null && DateTime.now().isAfter(endsAt!);
+
+  factory StudentOpenSession.fromJson(Map<String, dynamic> json) =>
+      StudentOpenSession(
+        sessionId: _str(json['session_id']),
+        courseId: _str(json['course_id']),
+        courseCode: _str(json['course_code']),
+        courseTitle: _str(json['course_title']),
+        zoneSize: ZoneSize.parse(_str(json['zone_size'], 'medium')),
+        anchorBleId: _str(json['anchor_ble_id']),
+        startsAt: _date(json['starts_at']) ?? DateTime.now(),
+        endsAt: _date(json['ends_at']),
+      );
 }
 
 class DeviceProfile {

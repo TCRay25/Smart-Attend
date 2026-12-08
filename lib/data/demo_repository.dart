@@ -1972,6 +1972,38 @@ class DemoRepository implements AppRepository {
   }
 
   @override
+  Future<List<StudentOpenSession>> myOpenSessions() async {
+    final user = _requireUser();
+    if (!user.isStudent) {
+      throw const AppException('Active student access is required.');
+    }
+    await autoCloseExpiredSessions();
+    final now = DateTime.now();
+    final out = <StudentOpenSession>[];
+    for (final course in _courses) {
+      if (!_isEnrolled(course.id, user.id)) continue;
+      for (final s in _sessions) {
+        if (s.courseId != course.id || !s.isOpen) continue;
+        if (s.endsAt != null && now.isAfter(s.endsAt!)) continue;
+        out.add(
+          StudentOpenSession(
+            sessionId: s.id,
+            courseId: course.id,
+            courseCode: course.code,
+            courseTitle: course.title,
+            zoneSize: s.zoneSize ?? ZoneSize.medium,
+            anchorBleId: s.bleBeaconId ?? '',
+            startsAt: s.startsAt,
+            endsAt: s.endsAt,
+          ),
+        );
+      }
+    }
+    out.sort((a, b) => b.startsAt.compareTo(a.startsAt));
+    return out;
+  }
+
+  @override
   Future<OpenSession?> openSession(String courseId) async {
     final user = _requireUser();
     if (!_isEnrolled(courseId, user.id)) {

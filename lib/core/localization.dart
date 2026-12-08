@@ -754,5 +754,33 @@ class L10n {
       AppLanguage.en: '~15×20 m',
       AppLanguage.bn: '~১৫×২০ মি.',
     },
+    'you_are_in_class': {
+      AppLanguage.en: 'You are in class',
+      AppLanguage.bn: 'আপনি ক্লাসে আছেন',
+    },
+    'move_closer_to_teacher': {
+      AppLanguage.en: 'Move closer to the teacher',
+      AppLanguage.bn: 'শিক্ষকের কাছাকাছি যান',
+    },
+    'class_ended': {
+      AppLanguage.en: 'Class ended',
+      AppLanguage.bn: 'ক্লাস শেষ হয়েছে',
+    },
+    'check_again': {
+      AppLanguage.en: 'Check again',
+      AppLanguage.bn: 'আবার যাচাই করুন',
+    },
+    'bluetooth_permission_off': {
+      AppLanguage.en:
+          'Bluetooth scan permission is off. Enable Nearby devices in Settings for classroom beacon detection.',
+      AppLanguage.bn:
+          'ব্লুটুথ স্ক্যান অনুমতি বন্ধ আছে। শ্রেণিকক্ষ শনাক্তকরণের জন্য সেটিংস থেকে অনুমতি দিন।',
+    },
+    'bluetooth_scan_explanation': {
+      AppLanguage.en:
+          'Location and Bluetooth scan are used only during active classes to verify classroom presence.',
+      AppLanguage.bn:
+          'শুধুমাত্র চলমান ক্লাসে উপস্থিতি যাচাইয়ের জন্য লোকেশন ও ব্লুটুথ স্ক্যান ব্যবহৃত হয়।',
+    },
   };
 }

@@ -177,6 +177,15 @@ class _PermissionIntroScreenState extends State<PermissionIntroScreen>
                   height: 1.45,
                 ),
               ),
+              const SizedBox(height: 10),
+              Text(
+                L10n.t('bluetooth_scan_explanation', lang),
+                textAlign: TextAlign.center,
+                style: context.textTheme.bodySmall?.copyWith(
+                  color: tokens.muted,
+                  height: 1.4,
+                ),
+              ),
               if (hintMessage != null) ...[
                 const SizedBox(height: 20),
                 InfoBanner(

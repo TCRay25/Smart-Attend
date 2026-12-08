@@ -51,12 +51,15 @@ class IndoorPositioningService extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, dynamic>?> scanTeacherBeacon(String? beaconId) async {
+  Future<Map<String, dynamic>?> scanTeacherBeacon(
+    String? beaconId, {
+    int durationMs = 5000,
+  }) async {
     if (kIsWeb || !Platform.isAndroid) return null;
     try {
       final raw = await _channel.invokeMapMethod<String, dynamic>(
         'scanTeacherBeacon',
-        {'beacon_id': beaconId ?? ''},
+        {'beacon_id': beaconId ?? '', 'duration_ms': durationMs},
       );
       return raw;
     } on PlatformException {

@@ -324,6 +324,19 @@ class _StudentHomeScreenState extends State<StudentHomeScreen>
                           ),
                         ),
                       ],
+                      if (app.isBluetoothPermissionRevoked) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        InfoBanner(
+                          message: L10n.t('bluetooth_permission_off', language),
+                          icon: Icons.bluetooth_disabled_rounded,
+                          color: context.tokens.unknown,
+                          action: TextButton(
+                            onPressed: () =>
+                                app.indoorPositioning.openAppPermissionSettings(),
+                            child: Text(L10n.t('open_settings', language)),
+                          ),
+                        ),
+                      ],
                       if (app.offlineCount > 0) ...[
                         const SizedBox(height: AppSpacing.md),
                         InkWell(
