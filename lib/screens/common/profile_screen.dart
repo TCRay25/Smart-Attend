@@ -6,6 +6,7 @@ import '../../core/localization.dart';
 import '../../core/theme.dart';
 import '../../models/domain.dart';
 import '../../services/app_state.dart';
+import '../admin/admin_advanced_screen.dart';
 import '../auth/login_screen.dart';
 import '../student/student_attendance_screen.dart';
 import 'offline_queue_screen.dart';
@@ -430,6 +431,33 @@ class _ProfileBodyState extends State<ProfileBody> {
             label: Text(L10n.t('logout', language)),
           ),
           const SizedBox(height: AppSpacing.lg),
+          Center(
+            child: GestureDetector(
+              key: const Key('app-version-label'),
+              onLongPress: user.isAdmin
+                  ? () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const AdminAdvancedScreen(),
+                        ),
+                      );
+                    }
+                  : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.xs,
+                ),
+                child: Text(
+                  'Smart Attend v1.0.0',
+                  style: context.textTheme.bodySmall?.copyWith(
+                    color: tokens.muted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
         ],
       ),
     );

@@ -660,5 +660,69 @@ class L10n {
       AppLanguage.en: 'No students enrolled in this course yet.',
       AppLanguage.bn: 'এই কোর্সে এখনো কোনো শিক্ষার্থী নিবন্ধিত নেই।',
     },
+    'home_tab': {
+      AppLanguage.en: 'Home',
+      AppLanguage.bn: 'হোম',
+    },
+    'users_tab': {
+      AppLanguage.en: 'Users',
+      AppLanguage.bn: 'ব্যবহারকারী',
+    },
+    'semesters_tab': {
+      AppLanguage.en: 'Semesters',
+      AppLanguage.bn: 'সেমিস্টার',
+    },
+    'phone_requests': {
+      AppLanguage.en: 'Phone requests',
+      AppLanguage.bn: 'ফোন অনুরোধ',
+    },
+    'active_students': {
+      AppLanguage.en: 'Active students',
+      AppLanguage.bn: 'সক্রিয় শিক্ষার্থী',
+    },
+    'teachers_label': {
+      AppLanguage.en: 'Teachers',
+      AppLanguage.bn: 'শিক্ষকবৃন্দ',
+    },
+    'active_courses': {
+      AppLanguage.en: 'Active courses',
+      AppLanguage.bn: 'সক্রিয় কোর্স',
+    },
+    'today_sessions': {
+      AppLanguage.en: "Today's sessions",
+      AppLanguage.bn: 'আজকের সেশন',
+    },
+    'today_attendance': {
+      AppLanguage.en: "Today's attendance",
+      AppLanguage.bn: 'আজকের উপস্থিতি',
+    },
+    'close_course': {
+      AppLanguage.en: 'Close course',
+      AppLanguage.bn: 'কোর্স বন্ধ করুন',
+    },
+    'reopen_course': {
+      AppLanguage.en: 'Reopen',
+      AppLanguage.bn: 'পুনরায় খুলুন',
+    },
+    'course_closed_badge': {
+      AppLanguage.en: 'Closed',
+      AppLanguage.bn: 'বন্ধ',
+    },
+    'advanced_tools': {
+      AppLanguage.en: 'Advanced Tools',
+      AppLanguage.bn: 'অ্যাডভান্সড টুলস',
+    },
+    'default_session_minutes': {
+      AppLanguage.en: 'Default session minutes',
+      AppLanguage.bn: 'ডিফল্ট সেশন সময় (মিনিট)',
+    },
+    'offline_grace_seconds': {
+      AppLanguage.en: 'Offline grace period (seconds)',
+      AppLanguage.bn: 'অফলাইন গ্রেস সময় (সেকেন্ড)',
+    },
+    'settings_saved': {
+      AppLanguage.en: 'Settings saved',
+      AppLanguage.bn: 'সেটিংস সংরক্ষিত হয়েছে',
+    },
   };
 }

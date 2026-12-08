@@ -76,6 +76,7 @@ class DemoRepository implements AppRepository {
   final List<DeviceRequest> _deviceRequests = [];
   final List<AuditEntry> _audit = [];
   IndoorLocationConfig _indoorConfig = const IndoorLocationConfig();
+  AppSettings _appSettings = const AppSettings();
   String? _currentUserId;
   int _idCounter = 0;
 
@@ -3069,5 +3070,136 @@ class DemoRepository implements AppRepository {
   Future<List<AuditEntry>> auditLogs() async {
     _requireAdmin();
     return List.unmodifiable(_audit);
+  }
+
+  @override
+  Future<AdminDashboardStats> adminDashboardStats() async {
+    _requireAdmin();
+    final bounds = AppConfig.institutionTodayBoundsUtc();
+    final pendingApprovals = _users.values
+        .where((u) => u.status == AccountStatus.pending)
+        .length;
+    final pendingPhones = _deviceRequests
+        .where((r) => r.status == 'pending')
+        .length;
+    final activeStudents = _users.values
+        .where((u) => u.isStudent && u.isActive)
+        .length;
+    final teachers = _users.values
+        .where((u) => u.isTeacher && u.isActive)
+        .length;
+    final activeCourses = _courses.where((c) => c.isActive).length;
+    final todaySess = _sessions.where((s) {
+      final utc = s.startsAt.toUtc();
+      return !utc.isBefore(bounds.startUtc) && utc.isBefore(bounds.endUtc);
+    }).toList();
+    var todayPresent = 0;
+    var todayTotal = 0;
+    for (final s in todaySess) {
+      final recs = _attendance[s.id];
+      if (recs != null) {
+        todayTotal += recs.length;
+        todayPresent += recs.values
+            .where((st) => st == AttendanceStatus.present)
+            .length;
+      }
+    }
+    final pct = todayTotal == 0
+        ? 0.0
+        : double.parse(((todayPresent / todayTotal) * 100).toStringAsFixed(1));
+    return AdminDashboardStats(
+      pendingApprovals: pendingApprovals,
+      pendingPhoneRequests: pendingPhones,
+      activeStudents: activeStudents,
+      teachers: teachers,
+      activeCourses: activeCourses,
+      todaySessions: todaySess.length,
+      todayAttendancePct: pct,
+    );
+  }
+
+  @override
+  Future<AppSettings> appSettings() async => _appSettings;
+
+  @override
+  Future<AppSettings> updateAppSettings(AppSettings settings) async {
+    _requireAdmin();
+    if (settings.attendanceThreshold < 0 || settings.attendanceThreshold > 100) {
+      throw const AppException(
+        'Attendance threshold must be between 0 and 100.',
+      );
+    }
+    if (settings.defaultSessionMinutes < 5 ||
+        settings.defaultSessionMinutes > 240) {
+      throw const AppException(
+        'Default session duration must be between 5 and 240 minutes.',
+      );
+    }
+    if (settings.offlineGraceSeconds < 30 ||
+        settings.offlineGraceSeconds > 3600) {
+      throw const AppException(
+        'Offline grace period must be between 30 and 3600 seconds.',
+      );
+    }
+    _appSettings = settings;
+    _indoorConfig = IndoorLocationConfig(
+      attendanceThreshold: settings.attendanceThreshold,
+      offlineGraceSeconds: settings.offlineGraceSeconds,
+      preferredMode: _indoorConfig.preferredMode,
+      minConfidenceScore: _indoorConfig.minConfidenceScore,
+      rssiMatchToleranceDb: _indoorConfig.rssiMatchToleranceDb,
+      requireBuildingGeofence: _indoorConfig.requireBuildingGeofence,
+      allowUncertainForReview: _indoorConfig.allowUncertainForReview,
+    );
+    _auditLog(
+      'admin_settings_updated',
+      'Updated threshold=${settings.attendanceThreshold}%, session=${settings.defaultSessionMinutes}m, grace=${settings.offlineGraceSeconds}s.',
+    );
+    return _appSettings;
+  }
+
+  @override
+  Future<List<Course>> adminAllCourses() async {
+    _requireAdmin();
+    return _courses.map(_withCount).toList();
+  }
+
+  @override
+  Future<Course> setCourseActive({
+    required String courseId,
+    required bool isActive,
+  }) async {
+    final user = _requireUser();
+    final idx = _courses.indexWhere((c) => c.id == courseId);
+    if (idx < 0) throw const AppException('Course not found.');
+    final c = _courses[idx];
+    if (!user.isAdmin && c.teacherId != user.id) {
+      throw const AppException('You do not own this course.');
+    }
+    final updated = Course(
+      id: c.id,
+      teacherId: c.teacherId,
+      code: c.code,
+      title: c.title,
+      departmentId: c.departmentId,
+      semesterId: c.semesterId,
+      termId: c.termId,
+      section: c.section,
+      room: c.room,
+      roomId: c.roomId,
+      schedule: c.schedule,
+      studentCount: c.studentCount,
+      teacherName: c.teacherName,
+      departmentName: c.departmentName,
+      semesterName: c.semesterName,
+      termName: c.termName,
+      isActive: isActive,
+    );
+    _courses[idx] = updated;
+    _auditLog(
+      isActive ? 'course_reopened' : 'course_closed',
+      '${c.code} set is_active=$isActive.',
+    );
+    return _withCount(updated);
   }
 }

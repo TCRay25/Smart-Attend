@@ -267,4 +267,12 @@ abstract class AppRepository {
   Future<void> approveDevice(String deviceId);
   Future<void> revokeDevice(String deviceId);
   Future<List<AuditEntry>> auditLogs();
+  Future<AdminDashboardStats> adminDashboardStats();
+  Future<AppSettings> appSettings();
+  Future<AppSettings> updateAppSettings(AppSettings settings);
+  Future<List<Course>> adminAllCourses();
+  Future<Course> setCourseActive({
+    required String courseId,
+    required bool isActive,
+  });
 }

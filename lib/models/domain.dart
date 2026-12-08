@@ -934,6 +934,7 @@ class Course {
     this.departmentName = '',
     this.semesterName = '',
     this.termName = '',
+    this.isActive = true,
   });
 
   final String id;
@@ -952,6 +953,7 @@ class Course {
   final String departmentName;
   final String semesterName;
   final String termName;
+  final bool isActive;
 
   factory Course.fromJson(Map<String, dynamic> json) {
     final department = _map(json['departments']);
@@ -974,6 +976,7 @@ class Course {
       departmentName: _str(department['name']),
       semesterName: _str(semester['name']),
       termName: _str(term['name']),
+      isActive: json['is_active'] != false,
     );
   }
 }
@@ -1691,6 +1694,55 @@ class StudentSessionStatus {
       );
 }
 
+class AdminDashboardStats {
+  const AdminDashboardStats({
+    required this.pendingApprovals,
+    this.pendingPhoneRequests = 0,
+    required this.activeStudents,
+    required this.teachers,
+    required this.activeCourses,
+    required this.todaySessions,
+    required this.todayAttendancePct,
+  });
+
+  final int pendingApprovals;
+  final int pendingPhoneRequests;
+  final int activeStudents;
+  final int teachers;
+  final int activeCourses;
+  final int todaySessions;
+  final double todayAttendancePct;
+
+  factory AdminDashboardStats.fromJson(Map<String, dynamic> json) =>
+      AdminDashboardStats(
+        pendingApprovals: _int(json['pending_approvals']),
+        pendingPhoneRequests: _int(json['pending_phone_requests']),
+        activeStudents: _int(json['active_students']),
+        teachers: _int(json['teachers']),
+        activeCourses: _int(json['active_courses']),
+        todaySessions: _int(json['today_sessions']),
+        todayAttendancePct: _double(json['today_attendance_pct']),
+      );
+}
+
+class AppSettings {
+  const AppSettings({
+    this.attendanceThreshold = 75,
+    this.defaultSessionMinutes = 50,
+    this.offlineGraceSeconds = 300,
+  });
+
+  final int attendanceThreshold;
+  final int defaultSessionMinutes;
+  final int offlineGraceSeconds;
+
+  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
+    attendanceThreshold: _int(json['attendance_threshold'], 75),
+    defaultSessionMinutes: _int(json['default_session_minutes'], 50),
+    offlineGraceSeconds: _int(json['offline_grace_seconds'], 300),
+  );
+}
+
 class StudentLookupResult {
   const StudentLookupResult({
     required this.id,
@@ -2001,6 +2053,7 @@ extension CourseCopy on Course {
     departmentName: departmentName,
     semesterName: semesterName,
     termName: termName,
+    isActive: isActive,
   );
 }
 

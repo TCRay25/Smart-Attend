@@ -1572,4 +1572,76 @@ class SupabaseRepository implements AppRepository {
       throw _wrap(error);
     }
   }
+
+  @override
+  Future<AdminDashboardStats> adminDashboardStats() async {
+    try {
+      final result = await _client.rpc('admin_dashboard_stats');
+      return AdminDashboardStats.fromJson(_map(result));
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<AppSettings> appSettings() async {
+    try {
+      final row = await _client
+          .from('settings')
+          .select(
+            'attendance_threshold, default_session_minutes, offline_grace_seconds',
+          )
+          .eq('id', 1)
+          .maybeSingle();
+      return row == null ? const AppSettings() : AppSettings.fromJson(_map(row));
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<AppSettings> updateAppSettings(AppSettings settings) async {
+    try {
+      final result = await _client.rpc(
+        'admin_update_settings',
+        params: {
+          'p_attendance_threshold': settings.attendanceThreshold,
+          'p_default_session_minutes': settings.defaultSessionMinutes,
+          'p_offline_grace_seconds': settings.offlineGraceSeconds,
+        },
+      );
+      return AppSettings.fromJson(_map(result));
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<List<Course>> adminAllCourses() async {
+    try {
+      final result = await _client.rpc('admin_list_courses');
+      return _list(result).map(Course.fromJson).toList();
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<Course> setCourseActive({
+    required String courseId,
+    required bool isActive,
+  }) async {
+    try {
+      final result = await _client.rpc(
+        'set_course_active',
+        params: {
+          'p_course_id': courseId,
+          'p_active': isActive,
+        },
+      );
+      return Course.fromJson(_map(result));
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
 }
