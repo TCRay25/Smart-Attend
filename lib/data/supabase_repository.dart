@@ -672,6 +672,72 @@ class SupabaseRepository implements AppRepository {
   }
 
   @override
+  Future<StudentLookupResult> teacherFindStudent(String studentId) async {
+    try {
+      final result = await _client.rpc(
+        'teacher_find_student',
+        params: {'p_student_id': studentId.trim()},
+      );
+      return StudentLookupResult.fromJson(_map(result));
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<String> teacherAddStudentToCourse({
+    required String courseId,
+    required String studentId,
+  }) async {
+    try {
+      final result = await _client.rpc(
+        'teacher_add_student_to_course',
+        params: {
+          'p_course_id': courseId,
+          'p_student_id': studentId.trim(),
+        },
+      );
+      final data = _map(result);
+      return (data['message'] ?? 'Student added to course.').toString();
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<void> teacherRemoveStudentFromCourse({
+    required String courseId,
+    required String studentId,
+  }) async {
+    try {
+      await _client.rpc(
+        'teacher_remove_student_from_course',
+        params: {
+          'p_course_id': courseId,
+          'p_student_id': studentId,
+        },
+      );
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
+  Future<List<CourseEnrolledStudent>> teacherCourseStudents(
+    String courseId,
+  ) async {
+    try {
+      final result = await _client.rpc(
+        'teacher_course_students',
+        params: {'p_course_id': courseId},
+      );
+      return _list(result).map(CourseEnrolledStudent.fromJson).toList();
+    } catch (error) {
+      throw _wrap(error);
+    }
+  }
+
+  @override
   Future<OpenSession?> openSession(String courseId) async {
     try {
       final result = await _client.rpc(

@@ -624,5 +624,41 @@ class L10n {
       AppLanguage.en: 'Log out',
       AppLanguage.bn: 'লগ আউট',
     },
+    'course_students': {
+      AppLanguage.en: 'Students',
+      AppLanguage.bn: 'শিক্ষার্থীবৃন্দ',
+    },
+    'add_student': {
+      AppLanguage.en: 'Add student',
+      AppLanguage.bn: 'শিক্ষার্থী যোগ করুন',
+    },
+    'retake_manual': {
+      AppLanguage.en: 'Retake / Added manually',
+      AppLanguage.bn: 'রিটেক / ম্যানুয়ালি যুক্ত',
+    },
+    'lookup_student': {
+      AppLanguage.en: 'Lookup',
+      AppLanguage.bn: 'খুঁজুন',
+    },
+    'student_id_hint': {
+      AppLanguage.en: 'Enter student ID (e.g. 2021001)',
+      AppLanguage.bn: 'শিক্ষার্থী আইডি লিখুন (যেমন 2021001)',
+    },
+    'confirm_add_student': {
+      AppLanguage.en: 'Confirm & Add',
+      AppLanguage.bn: 'নিশ্চিত করে যোগ করুন',
+    },
+    'remove_student': {
+      AppLanguage.en: 'Remove',
+      AppLanguage.bn: 'অপসারণ',
+    },
+    'confirm_remove_title': {
+      AppLanguage.en: 'Remove student from course?',
+      AppLanguage.bn: 'কোর্স থেকে শিক্ষার্থী অপসারণ করবেন?',
+    },
+    'no_enrolled_students': {
+      AppLanguage.en: 'No students enrolled in this course yet.',
+      AppLanguage.bn: 'এই কোর্সে এখনো কোনো শিক্ষার্থী নিবন্ধিত নেই।',
+    },
   };
 }

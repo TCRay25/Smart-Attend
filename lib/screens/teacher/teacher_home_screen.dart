@@ -12,6 +12,7 @@ import '../../services/app_state.dart';
 import '../common/profile_screen.dart';
 import '../common/widgets.dart';
 import 'attendance_sheet_screen.dart';
+import 'course_students_screen.dart';
 import 'create_course_screen.dart';
 import 'teacher_session_screen.dart';
 
@@ -969,6 +970,23 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen>
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  CourseStudentsScreen(course: course),
+                            ),
+                          );
+                          await _refresh();
+                        },
+                        icon: const Icon(Icons.groups_outlined, size: 18),
+                        label: Text(L10n.t('course_students', language)),
+                      ),
                     ),
                   ],
                 ),

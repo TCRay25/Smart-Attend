@@ -702,4 +702,135 @@ void main() {
     expect(todayPresent, isNotEmpty);
     expect(todayPresent.first.courseCode, course.code);
   });
+
+  test('Part 7B: teacher manual retake enrollment, inactive rejection, history removal block, and promotion survival', () async {
+    // Register a pending student (inactive) and an active retake student in another semester
+    final opts = await repository.registrationOptions();
+    final cse = opts.departments.firstWhere((d) => d.code == 'CSE');
+    final sem1 = opts.semesters.firstWhere((s) => s.number == 1);
+    final sem6 = opts.semesters.firstWhere((s) => s.number == 6);
+    final sem7 = opts.semesters.firstWhere((s) => s.number == 7);
+
+    await repository.registerStudent(
+      fullName: 'Pending Retake',
+      studentId: '2026991',
+      departmentId: cse.id,
+      semesterId: sem1.id,
+      sessionLabel: '2025-26',
+      email: 'pending991@smartattend.edu',
+      password: 'password123',
+    );
+
+    // Import valid ID & register active retake student in Semester 6
+    await repository.login(
+      identifier: 'admin@smartattend.edu',
+      password: 'admin123',
+    );
+    await repository.importValidStudentIds(
+      departmentId: cse.id,
+      semesterId: sem6.id,
+      rows: const [
+        ParsedStudentId(studentId: '2026992', fullName: 'Active Retake'),
+      ],
+    );
+    await repository.registerStudent(
+      fullName: 'Active Retake',
+      studentId: '2026992',
+      departmentId: cse.id,
+      semesterId: sem6.id,
+      sessionLabel: '2022-23',
+      email: 'retake992@smartattend.edu',
+      password: 'password123',
+    );
+
+    // Teacher logs in and tries to add pending student -> rejected
+    await repository.login(
+      identifier: 'teacher@smartattend.edu',
+      password: 'teacher123',
+    );
+    final course = (await repository.myCourses()).first;
+
+    await expectLater(
+      repository.teacherAddStudentToCourse(
+        courseId: course.id,
+        studentId: '2026991',
+      ),
+      throwsA(isA<Exception>()),
+    );
+
+    // Teacher looks up and adds active retake student
+    final found = await repository.teacherFindStudent('2026992');
+    expect(found.fullName, 'Active Retake');
+    final msg = await repository.teacherAddStudentToCourse(
+      courseId: course.id,
+      studentId: '2026992',
+    );
+    expect(msg, contains('Active Retake'));
+
+    final students = await repository.teacherCourseStudents(course.id);
+    final retake = students.firstWhere((s) => s.studentCode == '2026992');
+    expect(retake.isManual, isTrue);
+    expect(retake.canRemove, isTrue);
+    // Earlier closed sessions before enrolledAt must not count
+    expect(retake.totalSessions, 0);
+
+    // Promote Semester 6 -> Semester 7: manual enrollment must survive
+    await repository.login(
+      identifier: 'admin@smartattend.edu',
+      password: 'admin123',
+    );
+    await repository.promoteStudents(
+      departmentId: cse.id,
+      fromSemesterId: sem6.id,
+      toSemesterId: sem7.id,
+    );
+
+    await repository.login(
+      identifier: 'teacher@smartattend.edu',
+      password: 'teacher123',
+    );
+    final afterPromote = await repository.teacherCourseStudents(course.id);
+    expect(
+      afterPromote.any((s) => s.studentCode == '2026992' && s.isManual),
+      isTrue,
+    );
+
+    // Remove manual student with no history -> succeeds
+    await repository.teacherRemoveStudentFromCourse(
+      courseId: course.id,
+      studentId: retake.studentId,
+    );
+    final afterRemove = await repository.teacherCourseStudents(course.id);
+    expect(afterRemove.any((s) => s.studentCode == '2026992'), isFalse);
+
+    // Re-add, record attendance, then removal must be blocked
+    await repository.teacherAddStudentToCourse(
+      courseId: course.id,
+      studentId: '2026992',
+    );
+    final openSess = await repository.startZoneSession(
+      courseId: course.id,
+      zoneSize: ZoneSize.medium,
+      anchor: {'latitude': 23.0225, 'longitude': 89.8266},
+    );
+    await repository.manualMark(
+      sessionId: openSess.id,
+      studentId: retake.studentId,
+      status: AttendanceStatus.present,
+      reason: 'Marked by teacher',
+    );
+    await expectLater(
+      repository.teacherRemoveStudentFromCourse(
+        courseId: course.id,
+        studentId: retake.studentId,
+      ),
+      throwsA(
+        predicate(
+          (e) => e.toString().contains(
+            'This student has attendance history and cannot be removed.',
+          ),
+        ),
+      ),
+    );
+  });
 }

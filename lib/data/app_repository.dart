@@ -99,6 +99,16 @@ abstract class AppRepository {
   });
   Future<ClassSession> closeSession(String sessionId);
   Future<AttendanceSheet> attendanceSheet(String courseId);
+  Future<StudentLookupResult> teacherFindStudent(String studentId);
+  Future<String> teacherAddStudentToCourse({
+    required String courseId,
+    required String studentId,
+  });
+  Future<void> teacherRemoveStudentFromCourse({
+    required String courseId,
+    required String studentId,
+  });
+  Future<List<CourseEnrolledStudent>> teacherCourseStudents(String courseId);
 
   Future<OpenSession?> openSession(String courseId);
   Future<PresentResult> submitRawPresenceProbe({

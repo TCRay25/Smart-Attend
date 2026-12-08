@@ -1691,6 +1691,82 @@ class StudentSessionStatus {
       );
 }
 
+class StudentLookupResult {
+  const StudentLookupResult({
+    required this.id,
+    required this.fullName,
+    required this.studentId,
+    this.department = '',
+    this.semester = '',
+    this.status = 'active',
+  });
+
+  final String id;
+  final String fullName;
+  final String studentId;
+  final String department;
+  final String semester;
+  final String status;
+
+  factory StudentLookupResult.fromJson(Map<String, dynamic> json) =>
+      StudentLookupResult(
+        id: _str(json['id']),
+        fullName: _str(json['full_name']),
+        studentId: _str(json['student_id']),
+        department: _str(json['department']),
+        semester: _str(json['semester']),
+        status: _str(json['status'], 'active'),
+      );
+}
+
+class CourseEnrolledStudent {
+  const CourseEnrolledStudent({
+    required this.studentId,
+    required this.studentCode,
+    required this.fullName,
+    this.department = '',
+    this.semester = '',
+    this.source = 'semester',
+    required this.enrolledAt,
+    this.totalSessions = 0,
+    this.presentCount = 0,
+    this.percentage = 0,
+    this.hasAttendanceHistory = false,
+    this.canRemove = false,
+  });
+
+  final String studentId;
+  final String studentCode;
+  final String fullName;
+  final String department;
+  final String semester;
+  final String source; // 'semester' | 'manual'
+  final DateTime enrolledAt;
+  final int totalSessions;
+  final int presentCount;
+  final double percentage;
+  final bool hasAttendanceHistory;
+  final bool canRemove;
+
+  bool get isManual => source == 'manual';
+
+  factory CourseEnrolledStudent.fromJson(Map<String, dynamic> json) =>
+      CourseEnrolledStudent(
+        studentId: _str(json['student_id']),
+        studentCode: _str(json['student_code']),
+        fullName: _str(json['full_name']),
+        department: _str(json['department']),
+        semester: _str(json['semester']),
+        source: _str(json['source'], 'semester'),
+        enrolledAt: _date(json['enrolled_at']) ?? DateTime.now(),
+        totalSessions: _int(json['total_sessions']),
+        presentCount: _int(json['present_count']),
+        percentage: _double(json['percentage']),
+        hasAttendanceHistory: _bool(json['has_attendance_history']),
+        canRemove: _bool(json['can_remove']),
+      );
+}
+
 class TodayPresentRecord {
   const TodayPresentRecord({
     required this.sessionId,

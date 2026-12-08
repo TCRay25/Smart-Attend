@@ -56,6 +56,8 @@ class DemoRepository implements AppRepository {
   final Map<String, List<RoomWifiFingerprint>> _fingerprints = {};
   final Map<String, List<RoomAssignment>> _roomAssignments = {};
   final Map<String, Set<String>> _enrollments = {};
+  final Map<String, Map<String, String>> _enrollmentSource = {};
+  final Map<String, Map<String, DateTime>> _enrollmentAt = {};
   final List<Course> _courses = [];
   final List<ClassSession> _sessions = [];
   final Map<String, Map<String, AttendanceStatus>> _attendance = {};
@@ -1656,6 +1658,171 @@ class DemoRepository implements AppRepository {
   }
 
   @override
+  Future<StudentLookupResult> teacherFindStudent(String studentId) async {
+    final caller = _requireUser();
+    if (!caller.isTeacher && !caller.isAdmin) {
+      throw const AppException(
+        'Only teachers or admins can look up students.',
+      );
+    }
+    final code = studentId.trim().toLowerCase();
+    if (code.isEmpty) {
+      throw const AppException('Enter a student ID to search.');
+    }
+    final student = _users.values.cast<AppUser?>().firstWhere(
+      (u) =>
+          u != null &&
+          u.isStudent &&
+          u.isActive &&
+          u.studentId.trim().toLowerCase() == code,
+      orElse: () => null,
+    );
+    if (student == null) {
+      throw const AppException('Active student not found.');
+    }
+    _auditLog(
+      'teacher_find_student',
+      'Looked up student ${student.studentId}.',
+    );
+    return StudentLookupResult(
+      id: student.id,
+      fullName: student.fullName,
+      studentId: student.studentId,
+      department: student.departmentName,
+      semester: student.semesterName,
+      status: student.status.value,
+    );
+  }
+
+  @override
+  Future<String> teacherAddStudentToCourse({
+    required String courseId,
+    required String studentId,
+  }) async {
+    final caller = _requireUser();
+    final course = _course(courseId);
+    if (!caller.isAdmin && course.teacherId != caller.id) {
+      throw const AppException('You do not own this course.');
+    }
+    final code = studentId.trim().toLowerCase();
+    final student = _users.values.cast<AppUser?>().firstWhere(
+      (u) => u != null && u.isStudent && u.studentId.trim().toLowerCase() == code,
+      orElse: () => null,
+    );
+    if (student == null || !student.isActive) {
+      throw const AppException(
+        'Only active students can be added to a course.',
+      );
+    }
+    final set = _enrollments.putIfAbsent(courseId, () => {});
+    final added = set.add(student.id);
+    if (added) {
+      _enrollmentSource.putIfAbsent(courseId, () => {})[student.id] = 'manual';
+      _enrollmentAt.putIfAbsent(courseId, () => {})[student.id] =
+          DateTime.now();
+    }
+    _auditLog(
+      'teacher_student_added',
+      'Added ${student.studentId} to ${course.code} (manual).',
+    );
+    return added
+        ? '${student.fullName} added to ${course.code}.'
+        : '${student.fullName} is already enrolled in ${course.code}.';
+  }
+
+  @override
+  Future<void> teacherRemoveStudentFromCourse({
+    required String courseId,
+    required String studentId,
+  }) async {
+    final caller = _requireUser();
+    final course = _course(courseId);
+    if (!caller.isAdmin && course.teacherId != caller.id) {
+      throw const AppException('You do not own this course.');
+    }
+    if (!(_enrollments[courseId]?.contains(studentId) ?? false)) {
+      throw const AppException('Student is not enrolled in this course.');
+    }
+    final source = _enrollmentSource[courseId]?[studentId] ?? 'semester';
+    if (source != 'manual') {
+      throw const AppException('Only manually added students can be removed.');
+    }
+    final hasHistory = _sessions.any(
+      (s) =>
+          s.courseId == courseId &&
+          _attendance[s.id]?.containsKey(studentId) == true,
+    );
+    if (hasHistory) {
+      throw const AppException(
+        'This student has attendance history and cannot be removed.',
+      );
+    }
+    _enrollments[courseId]?.remove(studentId);
+    _enrollmentSource[courseId]?.remove(studentId);
+    _enrollmentAt[courseId]?.remove(studentId);
+    _auditLog(
+      'teacher_student_removed',
+      'Removed student $studentId from ${course.code}.',
+    );
+  }
+
+  @override
+  Future<List<CourseEnrolledStudent>> teacherCourseStudents(
+    String courseId,
+  ) async {
+    final caller = _requireUser();
+    final course = _course(courseId);
+    if (!caller.isAdmin && course.teacherId != caller.id) {
+      throw const AppException('You do not own this course.');
+    }
+    final enrolledIds = _enrollments[courseId]?.toList() ?? const <String>[];
+    final closed = _sessions
+        .where((s) => s.courseId == courseId && !s.isOpen)
+        .toList();
+    final list = <CourseEnrolledStudent>[];
+    for (final sid in enrolledIds) {
+      final student = _users[sid];
+      if (student == null) continue;
+      final source = _enrollmentSource[courseId]?[sid] ?? 'semester';
+      final enrolledAt =
+          _enrollmentAt[courseId]?[sid] ??
+          DateTime.now().subtract(const Duration(days: 60));
+      final cutoff = enrolledAt.subtract(const Duration(minutes: 15));
+      var total = 0;
+      var present = 0;
+      for (final s in closed) {
+        if (s.startsAt.isBefore(cutoff)) continue;
+        total++;
+        if (_attendance[s.id]?[sid] == AttendanceStatus.present) present++;
+      }
+      final hasHistory = _sessions.any(
+        (s) =>
+            s.courseId == courseId &&
+            _attendance[s.id]?.containsKey(sid) == true,
+      );
+      final pct = total == 0 ? 0.0 : (present / total * 100).clamp(0, 100);
+      list.add(
+        CourseEnrolledStudent(
+          studentId: student.id,
+          studentCode: student.studentId,
+          fullName: student.fullName,
+          department: student.departmentName,
+          semester: student.semesterName,
+          source: source,
+          enrolledAt: enrolledAt,
+          totalSessions: total,
+          presentCount: present,
+          percentage: double.parse(pct.toStringAsFixed(2)),
+          hasAttendanceHistory: hasHistory,
+          canRemove: source == 'manual' && !hasHistory,
+        ),
+      );
+    }
+    list.sort((a, b) => a.studentCode.compareTo(b.studentCode));
+    return list;
+  }
+
+  @override
   Future<AttendanceSheet> attendanceSheet(String courseId) async {
     final user = _requireUser();
     final course = _course(courseId);
@@ -2818,10 +2985,13 @@ class DemoRepository implements AppRepository {
           semesterId: to.id,
           semesterName: to.name,
         );
-        // Cleanly move old-semester enrollments that have no attendance history
+        // Cleanly move old-semester 'semester' enrollments that have no attendance history;
+        // preserve 'manual' enrollments and any enrollment with history.
         for (final course in _courses.where(
           (c) => c.semesterId == fromSemesterId,
         )) {
+          final src = _enrollmentSource[course.id]?[user.id] ?? 'semester';
+          if (src == 'manual') continue;
           final hasHistory = _sessions.any(
             (s) =>
                 s.courseId == course.id &&
@@ -2829,6 +2999,8 @@ class DemoRepository implements AppRepository {
           );
           if (!hasHistory) {
             _enrollments[course.id]?.remove(user.id);
+            _enrollmentSource[course.id]?.remove(user.id);
+            _enrollmentAt[course.id]?.remove(user.id);
           }
         }
         // Enroll promoted student into new semester's active courses
