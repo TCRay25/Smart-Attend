@@ -2811,12 +2811,32 @@ class DemoRepository implements AppRepository {
     var count = 0;
     for (final user in _users.values.toList()) {
       if (user.isStudent &&
+          user.isActive &&
           user.departmentId == departmentId &&
           user.semesterId == fromSemesterId) {
         _users[user.id] = user.copyWith(
           semesterId: to.id,
           semesterName: to.name,
         );
+        // Cleanly move old-semester enrollments that have no attendance history
+        for (final course in _courses.where(
+          (c) => c.semesterId == fromSemesterId,
+        )) {
+          final hasHistory = _sessions.any(
+            (s) =>
+                s.courseId == course.id &&
+                _attendance[s.id]?.containsKey(user.id) == true,
+          );
+          if (!hasHistory) {
+            _enrollments[course.id]?.remove(user.id);
+          }
+        }
+        // Enroll promoted student into new semester's active courses
+        for (final course in _courses.where(
+          (c) => c.departmentId == departmentId && c.semesterId == to.id,
+        )) {
+          _enrollments.putIfAbsent(course.id, () => {}).add(user.id);
+        }
         count++;
       }
     }
